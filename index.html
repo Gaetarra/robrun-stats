@@ -119,13 +119,29 @@
       <div class="card">
         <div class="card-head">
           <div>
-            <h3>What Does <span id="vis-dist-title" class="mono">25 m</span> Look Like In-Game? (True Scale + Live Spread)</h3>
-            <p class="hint">True-to-scale 1.8 m player &amp; 5.1 m SUV silhouette with both weapons' real ADS spread circles overlaid on target — drag the distance slider above to test engagement ranges.</p>
+            <h3>Interactive 3D Looty Bay Street Range — <span id="vis-dist-title" class="mono">25 m</span></h3>
+            <p class="hint">True 1:1 meter scale (1.8 m enemy + Longhorn Titan SUV + 10 m 2-lane street). Drag distance slider or fire a real 20 Hz spread burst!</p>
           </div>
-          <span class="tag tag-cyan" id="vis-dist-context">Across a 2-lane street</span>
+          <div class="head-controls">
+            <div class="segmented segmented-sm" id="range-cam-mode">
+              <button type="button" data-cam="3p" class="active">3rd-Person</button>
+              <button type="button" data-cam="ads">1st-Person ADS</button>
+              <button type="button" data-cam="orbit">Free 3D Orbit</button>
+            </div>
+            <button type="button" class="btn btn-sm btn-accent" id="range-fire-btn">▶ Fire 10-Shot Burst</button>
+          </div>
         </div>
-        <div class="canvas-box">
-          <canvas id="canvas-distance-vis" height="270"></canvas>
+        <div class="viewport-3d" id="range-3d-wrap">
+          <div class="hud-tl">
+            <span class="tag tag-cyan" id="vis-dist-context">Across a 2-lane street</span>
+            <span class="hud-pill" id="range-cam-badge">3P · 58° FOV</span>
+          </div>
+          <div class="hud-tr">
+            <span class="hud-pill" id="range-burst-badge">Click "Fire 10-Shot Burst" to test spread hits</span>
+          </div>
+          <div class="ads-reticle" id="range-ads-reticle" aria-hidden="true"></div>
+          <div class="hud-bl" id="range-spread-hud"></div>
+          <div class="hud-br" id="range-orbit-hint" style="display:none;">Drag to orbit 360° · Scroll to zoom</div>
         </div>
       </div>
 
@@ -218,14 +234,16 @@
       <div class="card">
         <div class="card-head">
           <div>
-            <h3>Visual Steering, Street Turning Circle &amp; High-Speed Spin-Out Simulator</h3>
-            <p class="hint">Top-down Looty Bay street scale (10 m 2-lane road). Switch between tight low-speed U-turns and high-speed cornering stability — toggle <strong>Steering Rack</strong> above to watch tail spin-out risk flip to planted!</p>
+            <h3>Interactive 3D Steering, Street U-Turn &amp; High-Speed Spin-Out Arena</h3>
+            <p class="hint">True-scale 3D vehicles (exact wheelbase, wheel size &amp; ground clearance) on a 10 m Looty Bay street. Drag anywhere to orbit 360° · Toggle <strong>Steering Rack</strong> above to cure spin-outs live!</p>
           </div>
           <div class="head-controls">
             <div class="segmented segmented-sm" id="steer-vis-mode">
-              <button type="button" data-smode="uturn" class="active">Street U-Turn</button>
-              <button type="button" data-smode="highspeed">High-Speed Spin-Out</button>
+              <button type="button" data-smode="uturn" class="active">3D Street U-Turn</button>
+              <button type="button" data-smode="highspeed">3D High-Speed Spin-Out</button>
             </div>
+            <button type="button" class="btn btn-sm btn-ghost" id="car-3d-play">⏸ Pause</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="car-3d-reset">↺ Replay</button>
           </div>
         </div>
         <div class="steer-controls" id="steer-hs-controls" style="display:none;">
@@ -241,9 +259,10 @@
             <span>Holding Gas (W) while turning</span>
           </label>
         </div>
-        <div class="canvas-box">
-          <canvas id="canvas-car-steer" height="340"></canvas>
+        <div class="viewport-3d" id="car-3d-wrap">
+          <div class="hud-br">Drag to orbit 360° · Scroll to zoom · Pink hubs = powered wheels</div>
         </div>
+        <div class="car-3d-telemetry grid-2" id="car-3d-telemetry"></div>
         <div class="mini-explainer-grid">
           <div class="mini-explainer">
             <strong>What does <code>Front / Rear</code> Grip mean?</strong>
