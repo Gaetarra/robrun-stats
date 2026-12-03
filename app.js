@@ -1509,7 +1509,7 @@ function renderCarBuilder(elId, sideKey, badgeText) {
         <select data-field="steer">${steerOpts}</select>
       </div>
       <div class="aug-slot">
-        <label><span>Brake / Racing Rotor</span><span class="aug-warn">Locked-Wheel Only!</span></label>
+        <label><span>Brake / Racing Rotor</span><span class="aug-warn">SPACEBAR Drift Only!</span></label>
         <select data-field="susp">${suspOpts}</select>
       </div>
       <div class="aug-slot">
@@ -1570,7 +1570,7 @@ function renderVehiclesTab() {
     { label: 'Front Tire Grip (Turn-In)', a: a.fwLat, b: b.fwLat, fmt: v => v.toFixed(3), higher: true },
     { label: 'Rear Tire Grip (Tail Hold)', a: a.bwLat, b: b.bwLat, fmt: v => v.toFixed(3), higher: true },
     { label: 'High-Speed Tail Balance', a: a.stabilityMargin + 0.3, b: b.stabilityMargin + 0.3, fmtA: fmtStab(a.stabilityMargin), fmtB: fmtStab(b.stabilityMargin), rawA: a.stabilityMargin, rawB: b.stabilityMargin, higher: true },
-    { label: 'Locked-Wheel Grip (F / R)', a: (a.fwBlock + a.bwBlock) / 2, b: (b.fwBlock + b.bwBlock) / 2, fmtA: `${a.fwBlock.toFixed(2)} / ${a.bwBlock.toFixed(2)}`, fmtB: `${b.fwBlock.toFixed(2)} / ${b.bwBlock.toFixed(2)}`, higher: true },
+    { label: 'SPACEBAR Drift Grip (F / R)', a: (a.fwBlock + a.bwBlock) / 2, b: (b.fwBlock + b.bwBlock) / 2, fmtA: `${a.fwBlock.toFixed(2)} / ${a.bwBlock.toFixed(2)}`, fmtB: `${b.fwBlock.toFixed(2)} / ${b.bwBlock.toFixed(2)}`, higher: true },
     { label: 'Trunk Storage (6 cells/line)', a: a.storageLines, b: b.storageLines, fmt: v => `${v * 6} cells (${v}L)`, higher: true },
     { label: 'Large Cargo Slots', a: a.cargoSlots, b: b.cargoSlots, fmt: v => `${v} slots`, higher: true },
 

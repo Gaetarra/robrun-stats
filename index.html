@@ -202,7 +202,7 @@
         <strong>Key Vehicle Findings (v0.7.0):</strong>
         Driving upgrades stack <strong>linearly with no stat cap</strong>.
         <strong>Intercooler &amp; Turbo Kit give the exact same acceleration bonus</strong> (stack both!).
-        <strong>Brake / Racing Rotors ONLY boost locked-wheel friction</strong> (hard braking / handbrake) and add <strong>zero</strong> normal cornering grip.
+        <strong>Brake / Racing Rotors ONLY affect SPACEBAR (handbrake drift)</strong>—they do <strong>zero</strong> for normal cornering AND <strong>zero</strong> for regular <code>S</code> braking while driving!
         <strong>Steering Rack only increases tire lateral stiffness</strong>—it never shrinks turning radius or speeds up steering lock.
       </div>
 
@@ -373,8 +373,8 @@
 
         <article class="card mech-card">
           <span class="tag tag-rose">Vehicles · Rotors Myth</span>
-          <h3>Brake / Racing Rotors = Locked-Wheel Grip Only</h3>
-          <p>Despite the tooltip mentioning stability and traction, Brake Rotor and Racing Rotor <strong>only</strong> modify <code>BlockFrictionStiffness</code>—a stat that is only used when wheels lock up under hard braking or handbraking. During normal cornering they provide <strong>0% lateral grip</strong>.</p>
+          <h3>Brake / Racing Rotors = SPACEBAR Drift Only (Not S Brake!)</h3>
+          <p>Brake Rotor and Racing Rotor <strong>only</strong> modify <code>BlockFrictionStiffness</code>, which activates only when a wheel's spin speed drops below <code>0.1 m/s</code> (locked). Regular <strong><code>S</code> braking</strong> never locks wheels while moving above ~1.3 km/h—so rotors give <strong>0% shorter <code>S</code> stopping distance</strong> and <strong>0% normal cornering grip</strong>! Only <strong><code>SPACEBAR</code> (handbrake)</strong> instantly locks the rear wheels, giving slightly tighter/shorter Spacebar drifts (and the front rotor bonus barely ever triggers while driving).</p>
         </article>
 
         <article class="card mech-card">
