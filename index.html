@@ -232,8 +232,8 @@
       <div class="card">
         <div class="card-head">
           <div>
-            <h3>All 8 Player Vehicles — Stock vs. Maxed &amp; Dealership UI Bar Check</h3>
-            <p class="hint">Click any row to load into Car A (or Shift+Click for Car B). Dealership UI bars frequently contradict real physics stats.</p>
+            <h3>All 8 Player Vehicles — Stock vs. Maxed &amp; Dealership UI Audit</h3>
+            <p class="hint">Click any row to load into Car A (Shift+Click for Car B). <strong>*UI Bug:</strong> Handling bars shown are for paint color #1; paint colors #2+ drop to a default <code>10</code> on every car even though physics are identical! Royal E &amp; Van are labeled RWD in UI but run rear-biased AWD in physics.</p>
           </div>
         </div>
         <div class="table-wrap">
@@ -312,9 +312,15 @@
         </article>
 
         <article class="card mech-card">
+          <span class="tag tag-rose">Vehicles · Dealership UI Bugs</span>
+          <h3>Paint-Color Handling Bug &amp; Fake RWD Labels</h3>
+          <p>All paint variants of a car share <strong>identical physics</strong>, but only paint variant <code>#1</code> has its dealership Handling bar filled in (e.g., Titan <code>#1</code> = <code>60</code>, Royal E <code>#1</code> = <code>50</code>, Soltempra <code>#1</code> = <code>40</code>)—every other paint color (<code>#2+</code>) falls back to a default <strong><code>10%</code> Handling bar</strong>! Also, <strong>Royal E</strong> (<code>37% F / 63% R</code>) and <strong>Longhorn Van</strong> (<code>16% F / 84% R</code>) are labeled <em>Rear-Wheel Drive</em> in the dealership even though both actually run <strong>rear-biased AWD</strong> in engine physics.</p>
+        </article>
+
+        <article class="card mech-card">
           <span class="tag tag-rose">Vehicles · Tier 2 Verdict</span>
           <h3>Longhorn Titan vs. Royal E (and Royal J)</h3>
-          <p>Upgrades make <strong>Longhorn Titan</strong> genuinely strong for loot/cargo runs: max ECU hits <code>98.1 km/h</code> (faster than stock Royal E), max Turbo+Intercooler hits 0–80 in <code>2.58s</code> (faster than stock Royal E's <code>3.00s</code>), and Reinforced Steering Rack matches stock Royal E's rear grip (<code>2.48</code>) while carrying <strong>2× storage (12 lines) &amp; 2× cargo (8 slots)</strong>. However, <strong>Royal E</strong> keeps an un-upgradeable edge in tight alleys (<code>5.3m</code> vs <code>7.4m</code> turn radius, <code>25</code> vs <code>20 m/s²</code> brakes, +28% sharper 5° bite). At Tier 3, <strong>Royal J</strong> merges Titan-class capacity (15 storage / 8 cargo) with Royal E agility and even higher grip.</p>
+          <p>Upgrades make <strong>Longhorn Titan</strong> genuinely strong for loot/cargo runs: max ECU hits <code>98.1 km/h</code> (faster than stock Royal E), max Turbo+Intercooler hits 0–80 in <code>2.58s</code> (faster than stock Royal E's <code>3.00s</code>), and Reinforced Steering Rack matches stock Royal E's rear grip (<code>2.48</code>) while carrying <strong>2× storage (36→72 cells) &amp; 2× cargo (6→8 slots)</strong>. However, <strong>Royal E</strong> keeps an un-upgradeable edge in tight alleys (<code>5.3m</code> vs <code>7.4m</code> turn radius, <code>25</code> vs <code>20 m/s²</code> brakes, +28% sharper 5° bite). At Tier 3, <strong>Royal J</strong> merges Titan-class capacity (36→90 cells / 8 cargo) with Royal E agility and even higher grip.</p>
         </article>
       </div>
     </section>

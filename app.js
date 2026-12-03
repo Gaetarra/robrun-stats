@@ -936,8 +936,8 @@ function renderCarBuilder(elId, sideKey, badgeText) {
 
   const maxBagBonus = c.storage_upg_slots * 3;
   const bagOpts = maxBagBonus === 0
-    ? `<option value="0">No bag slots (${c.storage_lines_base} lines fixed)</option>`
-    : Array.from({ length: maxBagBonus + 1 }, (_, i) => `<option value="${i}" ${Math.min(cfg.bags, maxBagBonus) === i ? 'selected' : ''}>+${i} lines (Total: ${c.storage_lines_base + i} / ${c.storage_upg_slots} slot${c.storage_upg_slots > 1 ? 's' : ''})</option>`).join('');
+    ? `<option value="0">No bag slots (${c.storage_lines_base * 6} cells / ${c.storage_lines_base} lines fixed)</option>`
+    : Array.from({ length: maxBagBonus + 1 }, (_, i) => `<option value="${i}" ${Math.min(cfg.bags, maxBagBonus) === i ? 'selected' : ''}>+${i * 6} cells / +${i}L (Total: ${(c.storage_lines_base + i) * 6} cells · ${c.storage_upg_slots} slot${c.storage_upg_slots > 1 ? 's' : ''})</option>`).join('');
 
   const maxCargoBonus = c.cargo_upg_slots * 2;
   const cargoOpts = maxCargoBonus === 0
@@ -1030,10 +1030,11 @@ function renderVehiclesTab() {
     { label: 'Front Lateral Grip', a: a.fwLat, b: b.fwLat, fmt: v => v.toFixed(3), higher: true },
     { label: 'Rear Lateral Grip', a: a.bwLat, b: b.bwLat, fmt: v => v.toFixed(3), higher: true },
     { label: 'Locked-Wheel Grip (F/R)', a: (a.fwBlock + a.bwBlock) / 2, b: (b.fwBlock + b.bwBlock) / 2, fmtA: `${a.fwBlock.toFixed(2)} / ${a.bwBlock.toFixed(2)}`, fmtB: `${b.fwBlock.toFixed(2)} / ${b.bwBlock.toFixed(2)}`, higher: true },
-    { label: 'Trunk Storage Lines', a: a.storageLines, b: b.storageLines, fmt: v => `${v} lines`, higher: true },
+    { label: 'Trunk Storage (6 cells/line)', a: a.storageLines, b: b.storageLines, fmt: v => `${v * 6} cells (${v}L)`, higher: true },
     { label: 'Large Cargo Slots', a: a.cargoSlots, b: b.cargoSlots, fmt: v => `${v} slots`, higher: true },
 
     { header: 'Fixed Chassis & Handling Limits (Cannot Be Upgraded!)' },
+    { label: 'Physics Drive Split (F/R)', a: Math.round(a.car.drive_bias * 100), b: Math.round(b.car.drive_bias * 100), fmtA: `${Math.round(a.car.drive_bias * 100)}/${Math.round((1 - a.car.drive_bias) * 100)} (${a.car.drive_label})`, fmtB: `${Math.round(b.car.drive_bias * 100)}/${Math.round((1 - b.car.drive_bias) * 100)} (${b.car.drive_label})`, higher: null },
     { label: 'Normal Braking Force', a: a.car.brake_acc, b: b.car.brake_acc, fmt: v => `${v.toFixed(1)} m/s²`, higher: true },
     { label: 'Low-Speed Turn Radius', a: a.car.turn_radius0_m, b: b.car.turn_radius0_m, fmt: v => `${v.toFixed(1)} m`, higher: false },
     { label: 'Wheelbase', a: a.car.wheelbase_m, b: b.car.wheelbase_m, fmt: v => `${v.toFixed(2)} m`, higher: false },
@@ -1207,19 +1208,22 @@ function renderCarsTable() {
   tbody.innerHTML = list.map(c => {
     const t80s = c.sim_stock.t0_80 ? `${c.sim_stock.t0_80.toFixed(2)}s` : '—';
     const t80m = c.sim_full.t0_80 ? `${c.sim_full.t0_80.toFixed(2)}s` : '—';
-    const uiStr = `${Math.round(c.ui_bars.speed * 100)} / ${Math.round(c.ui_bars.accel * 100)} / ${Math.round(c.ui_bars.handling * 100)}`;
+    const uiStr = `${Math.round(c.ui_bars.speed * 100)} / ${Math.round(c.ui_bars.accel * 100)} / ${Math.round(c.ui_bars.handling * 100)}*`;
+    const driveSub = c.id === 'royal_e_1' || c.id === 'longhorn_van_1'
+      ? `${Math.round(c.drive_bias * 100)}/${Math.round((1 - c.drive_bias) * 100)} <span class="sub-val">(UI: RWD)</span>`
+      : `${c.drive_label} <span class="sub-val">${Math.round(c.drive_bias * 100)}/${Math.round((1 - c.drive_bias) * 100)}</span>`;
     return `
       <tr data-car-id="${c.id}">
         <td><span class="class-badge">${c.tier}</span></td>
         <td class="wep-name">${c.name}</td>
-        <td>${c.drive_label}</td>
+        <td>${driveSub}</td>
         <td class="num">${c.max_speed_kmh.toFixed(1)} → <strong>${c.max_speed_full_kmh.toFixed(1)}</strong></td>
         <td class="num">${t80s} → <strong>${t80m}</strong></td>
         <td class="num">${c.brake_acc.toFixed(1)} m/s²</td>
         <td class="num">${c.fw_lat_stiff.toFixed(2)}/${c.bw_lat_stiff.toFixed(2)} <div class="sub-val">Max ${c.fw_lat_full.toFixed(2)}/${c.bw_lat_full.toFixed(2)}</div></td>
         <td class="num">${c.turn_radius0_m.toFixed(1)} m</td>
         <td class="num">${c.lat_bite_5deg.toFixed(3)}</td>
-        <td class="num">${c.storage_lines_base} → <strong>${c.storage_lines_max}</strong></td>
+        <td class="num">${c.storage_lines_base * 6} → <strong>${c.storage_lines_max * 6}</strong></td>
         <td class="num">${c.cargo_slots_base} → <strong>${c.cargo_slots_max}</strong></td>
         <td class="num faint">${uiStr}</td>
       </tr>
