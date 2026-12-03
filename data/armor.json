@@ -1,0 +1,63 @@
+{
+  "version": "0.7.0",
+  "base_hp": 100,
+  "critical_hp": 20,
+  "knockout_hp": 150,
+  "segment_ap": 50,
+  "tiers": [
+    {
+      "id": "none",
+      "name": "No Armor",
+      "segments": 0,
+      "ap": 0,
+      "blocking_rate": 0.0,
+      "eff_ap": 0,
+      "ehp": 100
+    },
+    {
+      "id": "armor_1",
+      "name": "Armor 1 (Mk1-2)",
+      "segments": 1,
+      "ap": 50,
+      "blocking_rate": 0.0,
+      "eff_ap": 50,
+      "ehp": 150
+    },
+    {
+      "id": "armor_2",
+      "name": "Armor 2 (Mk1-3)",
+      "segments": 2,
+      "ap": 100,
+      "blocking_rate": 0.0,
+      "eff_ap": 100,
+      "ehp": 200
+    },
+    {
+      "id": "armor_3",
+      "name": "Armor 3 (Mk1-3)",
+      "segments": 3,
+      "ap": 150,
+      "blocking_rate": 0.0,
+      "eff_ap": 150,
+      "ehp": 250
+    },
+    {
+      "id": "armor_4",
+      "name": "Armor 4 (Mk1-3)",
+      "segments": 4,
+      "ap": 200,
+      "blocking_rate": 0.0,
+      "eff_ap": 200,
+      "ehp": 300
+    },
+    {
+      "id": "armor_5",
+      "name": "Armor 5 (Mk1)",
+      "segments": 4,
+      "ap": 200,
+      "blocking_rate": 0.25,
+      "eff_ap": 267,
+      "ehp": 367
+    }
+  ]
+}

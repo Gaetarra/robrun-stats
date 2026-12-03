@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ROB RUN — Hidden Stats &amp; Mechanics DB (v0.7.0)</title>
+  <meta name="description" content="Open-source database of hidden weapon stats, recoil patterns, 20Hz spread, armor TTK, vehicle physics, and driving augmentation bonuses for ROB RUN." />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <span class="brand-mark">RR</span>
+        <div>
+          <h1>ROB RUN <span class="muted">Hidden Stats DB</span></h1>
+          <p class="subtitle">Weapons, Recoil, Armor TTK &amp; Vehicle Augmentations</p>
+        </div>
+      </div>
+      <div class="topbar-meta">
+        <span class="pill pill-accent">Patch v0.7.0</span>
+        <a class="pill pill-link" href="https://github.com/Gaetarra/robrun-stats" target="_blank" rel="noopener noreferrer">GitHub · Open Source</a>
+      </div>
+    </div>
+    <nav class="nav-wrap" aria-label="Main sections">
+      <div class="container nav-tabs" role="tablist">
+        <button class="tab-btn active" data-tab="weapons" role="tab" aria-selected="true">Weapons DB</button>
+        <button class="tab-btn" data-tab="compare" role="tab" aria-selected="false">Weapon 1v1 &amp; Recoil Lab</button>
+        <button class="tab-btn" data-tab="vehicles" role="tab" aria-selected="false">Vehicles &amp; Augments</button>
+        <button class="tab-btn" data-tab="mechanics" role="tab" aria-selected="false">Hidden Mechanics</button>
+      </div>
+    </nav>
+  </header>
+
+  <main class="container main-content">
+    <!-- ==================== TAB 1: WEAPONS DB ==================== -->
+    <section id="tab-weapons" class="tab-panel active">
+      <div class="kpi-strip" id="weapons-kpis"></div>
+
+      <div class="toolbar card">
+        <div class="toolbar-row">
+          <div class="search-box">
+            <input type="search" id="wep-search" placeholder="Search weapon (e.g. SR Reaper, RC 5.56, TAG-12k)..." />
+          </div>
+          <div class="filter-pills" id="wep-class-filters"></div>
+          <label class="toggle-check">
+            <input type="checkbox" id="wep-max-mk" checked />
+            <span>Max Mk only</span>
+          </label>
+        </div>
+        <p class="hint">Click any column header to sort. Click any weapon row to load it into the <strong>Weapon 1v1 &amp; Recoil Lab</strong>.</p>
+      </div>
+
+      <div class="table-wrap card">
+        <table class="data-table" id="weapons-table">
+          <thead>
+            <tr>
+              <th data-sort="name">Weapon</th>
+              <th data-sort="class">Class</th>
+              <th data-sort="max_dmg" class="num">Dmg (HS)</th>
+              <th data-sort="rpm" class="num">RPM</th>
+              <th data-sort="body_dps" class="num">Body DPS</th>
+              <th data-sort="ads_in_ms" class="num">ADS In/Out</th>
+              <th data-sort="equip_ms" class="num">Equip</th>
+              <th data-sort="min_reload_ms" class="num">Reload (Cancel)</th>
+              <th data-sort="ads_min_cm_50m" class="num">ADS Spread @50m</th>
+              <th data-sort="recoil_f10_sum_y" class="num">10-Sh Climb</th>
+              <th data-sort="recoil_f10_vert_dps" class="num">Recoil V / H</th>
+              <th data-sort="fp_fov" class="num">FP Zoom</th>
+            </tr>
+          </thead>
+          <tbody id="weapons-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: WEAPON 1v1 LAB ==================== -->
+    <section id="tab-compare" class="tab-panel">
+      <div class="card control-panel">
+        <div class="compare-selectors">
+          <div class="select-group accent-a">
+            <label for="cmp-wep-a">Weapon A</label>
+            <select id="cmp-wep-a"></select>
+          </div>
+          <button id="cmp-swap" class="btn btn-ghost" title="Swap Weapon A and B">⇄ Swap</button>
+          <div class="select-group accent-b">
+            <label for="cmp-wep-b">Weapon B</label>
+            <select id="cmp-wep-b"></select>
+          </div>
+        </div>
+
+        <div class="compare-sliders">
+          <div class="slider-group">
+            <div class="slider-head">
+              <label for="cmp-dist">Target Distance</label>
+              <strong id="cmp-dist-val" class="mono">25 m</strong>
+            </div>
+            <input type="range" id="cmp-dist" min="0" max="160" step="1" value="25" />
+          </div>
+
+          <div class="slider-group">
+            <label for="cmp-armor">Target Armor (100 Base HP)</label>
+            <select id="cmp-armor"></select>
+          </div>
+
+          <div class="slider-group">
+            <label>Hit Zone</label>
+            <div class="segmented" id="cmp-zone">
+              <button type="button" data-zone="body" class="active">Body</button>
+              <button type="button" data-zone="mix">50/50 Mix</button>
+              <button type="button" data-zone="head">Headshots</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2" id="cmp-summary-cards"></div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Head-to-Head Breakdown</h3>
+          <span class="muted" id="cmp-context-badge"></span>
+        </div>
+        <div class="compare-bars" id="cmp-bars"></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>30-Shot Recoil Pattern Overlay</h3>
+              <p class="hint">Deterministic cumulative climb &amp; horizontal drift (degrees). Dots mark shots 10, 20, 30.</p>
+            </div>
+          </div>
+          <div class="canvas-box">
+            <canvas id="canvas-recoil" height="360"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>Range Performance Curve</h3>
+              <p class="hint">Exact piecewise-linear falloff &amp; armor-aware TTK. Dashed line = selected distance.</p>
+            </div>
+            <div class="segmented segmented-sm" id="falloff-mode">
+              <button type="button" data-mode="ttk" class="active">TTK (ms)</button>
+              <button type="button" data-mode="dmg">Damage</button>
+            </div>
+          </div>
+          <div class="canvas-box">
+            <canvas id="canvas-falloff" height="360"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3 id="spread-title">ADS Spread Bloom (Exact 20 Hz Simulation)</h3>
+            <p class="hint" id="spread-subtitle">Spread radius (±cm) at the selected distance during continuous full-auto/max-RPM ADS fire. Zero movement penalty while ADS.</p>
+          </div>
+        </div>
+        <div class="canvas-box">
+          <canvas id="canvas-spread" height="290"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: VEHICLES & AUGMENTS ==================== -->
+    <section id="tab-vehicles" class="tab-panel">
+      <div class="callout callout-info">
+        <strong>Key Vehicle Findings (v0.7.0):</strong>
+        Driving upgrades stack <strong>linearly with no stat cap</strong>.
+        <strong>Intercooler &amp; Turbo Kit give the exact same acceleration bonus</strong> (stack both!).
+        <strong>Brake / Racing Rotors ONLY boost locked-wheel friction</strong> (hard braking / handbrake) and add <strong>zero</strong> normal cornering grip.
+        <strong>Steering Rack only increases tire lateral stiffness</strong>—it never shrinks turning radius or speeds up steering lock.
+      </div>
+
+      <div class="card control-panel">
+        <div class="preset-row">
+          <span class="muted">Quick Presets:</span>
+          <button type="button" class="btn btn-sm" id="car-preset-titan-stock">Titan vs Royal E (Stock)</button>
+          <button type="button" class="btn btn-sm" id="car-preset-titan-max">Titan Max vs Royal E Stock</button>
+          <button type="button" class="btn btn-sm" id="car-preset-both-max">Both Fully Upgraded</button>
+          <button type="button" class="btn btn-sm" id="car-preset-royalj">Titan vs Royal J (T3)</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="car-swap">⇄ Swap</button>
+        </div>
+
+        <div class="grid-2 car-builders">
+          <div class="car-builder accent-a" id="car-builder-a"></div>
+          <div class="car-builder accent-b" id="car-builder-b"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3>Live Performance &amp; Chassis Comparison</h3>
+            <p class="hint">Top section updates live with equipped augmentations. Bottom section shows <strong>fixed chassis limits</strong> that no upgrade can change.</p>
+          </div>
+        </div>
+        <div class="compare-bars" id="car-compare-bars"></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>0 → Top Speed Acceleration (60 Hz Gearbox Sim)</h3>
+              <p class="hint">Solid = current build · Dashed = stock baseline. Flat plateaus mark real gearshift pauses.</p>
+            </div>
+          </div>
+          <div class="canvas-box">
+            <canvas id="canvas-car-accel" height="330"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>Tire Slip-Angle Grip &amp; Handling Cap Threshold</h3>
+              <p class="hint">Effective lateral grip = Curve(slip°) × LatStiffness. Once grip exceeds the zero-slip clamp for a given corner speed, extra stiffness stops adding bite.</p>
+            </div>
+          </div>
+          <div class="canvas-box">
+            <canvas id="canvas-car-grip" height="330"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3>All 8 Player Vehicles — Stock vs. Maxed &amp; Dealership UI Bar Check</h3>
+            <p class="hint">Click any row to load into Car A (or Shift+Click for Car B). Dealership UI bars frequently contradict real physics stats.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" id="cars-table">
+            <thead>
+              <tr>
+                <th data-csort="tier_idx">Tier</th>
+                <th data-csort="name">Vehicle</th>
+                <th data-csort="drive_label">Drive</th>
+                <th data-csort="max_speed_kmh" class="num">Top Speed</th>
+                <th data-csort="t80_stock" class="num">0–80 km/h</th>
+                <th data-csort="brake_acc" class="num">Brakes</th>
+                <th data-csort="fw_lat_stiff" class="num">Lat Grip F/R</th>
+                <th data-csort="turn_radius0_m" class="num">Turn Rad</th>
+                <th data-csort="lat_bite_5deg" class="num">5° Bite</th>
+                <th data-csort="storage_lines_max" class="num">Storage</th>
+                <th data-csort="cargo_slots_max" class="num">Cargo</th>
+                <th data-csort="ui_handling" class="num">UI Bars (S/A/H)</th>
+              </tr>
+            </thead>
+            <tbody id="cars-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: HIDDEN MECHANICS ==================== -->
+    <section id="tab-mechanics" class="tab-panel">
+      <div class="mechanics-grid">
+        <article class="card mech-card">
+          <span class="tag tag-cyan">Weapons · Movement</span>
+          <h3>Zero ADS Strafe &amp; Crouch Penalty</h3>
+          <p>Moving or crouching while aimed down sights adds <strong>0.0 spread</strong>. ADS spread is strictly bounded between each weapon's <code>min</code> and <code>max</code> values—strafe freely in ADS gunfights. Only jumping/falling applies the <code>in-air</code> penalty.</p>
+        </article>
+
+        <article class="card mech-card">
+          <span class="tag tag-cyan">Weapons · Spread</span>
+          <h3>20 Hz Spread Tick &amp; Binary ADS Snap</h3>
+          <p>Spread decays on a fixed <strong>20 Hz (50 ms)</strong> loop regardless of framerate. Because ADS spread snaps instantaneously to the ADS envelope the moment ADS activates (no ramp), firing immediately after ADS completes gives full first-shot accuracy.</p>
+        </article>
+
+        <article class="card mech-card">
+          <span class="tag tag-cyan">Weapons · Reloading</span>
+          <h3>Official Reload-Cancel Window</h3>
+          <p>Magazine weapons refill ammo at <code>MinReloadCastTime</code>—up to <strong>800 ms earlier</strong> than the full reload animation (e.g., <strong>LM 249</strong> saves 800 ms, <strong>KL-545</strong> saves 750 ms, <strong>SR Reaper</strong> saves 500 ms). Sprinting or switching right after that window cuts real downtime drastically.</p>
+        </article>
+
+        <article class="card mech-card">
+          <span class="tag tag-cyan">Weapons · Mobility &amp; HUD</span>
+          <h3>Zero Weapon Weight &amp; Fake HUD Crosshair</h3>
+          <p>All 46 weapon variants share the exact same movement speed profile (<code>5.7 m/s</code> sprint, <code>4.0 m/s</code> walk, <code>2.1 m/s</code> ADS walk)—holding an LM 249 LMG is just as fast as a pistol. Meanwhile, the dynamic HUD crosshair uses a separate cosmetic animation that still expands even when true ADS spread stays near-zero.</p>
+        </article>
+
+        <article class="card mech-card">
+          <span class="tag tag-emerald">Combat · Armor &amp; HP</span>
+          <h3>Armor 5 Is a Massive +33.5% Jump Over Armor 4</h3>
+          <p>Players have <strong>100 Base HP</strong> (critical warning at 20 HP, knocked bleedout pool = 150 HP). Each armor segment holds <strong>50 AP</strong> with <strong>zero bleed-through</strong> until broken (overflow carries to HP on the breaking shot). Armor 1–4 have <code>0%</code> damage reduction (50/100/150/200 AP), while <strong>Armor 5</strong> adds <strong>25% damage block</strong>, turning 200 AP into <strong>267 effective damage absorbed (367 total EHP)</strong>.</p>
+        </article>
+
+        <article class="card mech-card">
+          <span class="tag tag-amber">Vehicles · Acceleration</span>
+          <h3>Intercooler == Turbo Kit (Stack Both!)</h3>
+          <p>Both <strong>Turbo Kit</strong> and <strong>Intercooler</strong> add the exact same per-car flat bonus to <code>DriveForceAcceleration</code>, stacking linearly (e.g., Longhorn Titan gets <code>+1.07</code> from Improved Turbo + <code>+1.07</code> from Improved Intercooler = <code>+2.14 m/s²</code>, cutting 0–80 km/h from <code>3.40s</code> to <code>2.58s</code>).</p>
+        </article>
+
+        <article class="card mech-card">
+          <span class="tag tag-rose">Vehicles · Rotors Myth</span>
+          <h3>Brake / Racing Rotors = Locked-Wheel Grip Only</h3>
+          <p>Despite the tooltip mentioning stability and traction, Brake Rotor and Racing Rotor <strong>only</strong> modify <code>BlockFrictionStiffness</code>—a stat that is only used when wheels lock up under hard braking or handbraking. During normal cornering they provide <strong>0% lateral grip</strong>.</p>
+        </article>
+
+        <article class="card mech-card">
+          <span class="tag tag-amber">Vehicles · Handling Cap</span>
+          <h3>The Pacejka Friction Circle &amp; Zero-Slip Cap</h3>
+          <p>Tires compute lateral cornering force as <code>Curve(slip°) × Load × LatStiffness</code>, clamped by both the <strong>friction circle</strong> (shared with throttle/braking) and <strong>MaxPossibleLateralForce</strong> (the exact force that cancels lateral slip in one 60 Hz tick). Once a car is already below the slip threshold for a corner, extra <code>LatStiffness</code> does nothing—only high-speed limit turns and throttle-on cornering benefit. Steering Rack also never fixes wheelbase turning circle, steering speed, or 5° tire turn-in bite.</p>
+        </article>
+
+        <article class="card mech-card">
+          <span class="tag tag-rose">Vehicles · Tier 2 Verdict</span>
+          <h3>Longhorn Titan vs. Royal E (and Royal J)</h3>
+          <p>Upgrades make <strong>Longhorn Titan</strong> genuinely strong for loot/cargo runs: max ECU hits <code>98.1 km/h</code> (faster than stock Royal E), max Turbo+Intercooler hits 0–80 in <code>2.58s</code> (faster than stock Royal E's <code>3.00s</code>), and Reinforced Steering Rack matches stock Royal E's rear grip (<code>2.48</code>) while carrying <strong>2× storage (12 lines) &amp; 2× cargo (8 slots)</strong>. However, <strong>Royal E</strong> keeps an un-upgradeable edge in tight alleys (<code>5.3m</code> vs <code>7.4m</code> turn radius, <code>25</code> vs <code>20 m/s²</code> brakes, +28% sharper 5° bite). At Tier 3, <strong>Royal J</strong> merges Titan-class capacity (15 storage / 8 cargo) with Royal E agility and even higher grip.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>ROB RUN Hidden Stats DB · Patch v0.7.0 · Community Open-Source Project (MIT License)</span>
+      <a class="muted footer-link" href="https://github.com/Gaetarra/robrun-stats" target="_blank" rel="noopener noreferrer">github.com/Gaetarra/robrun-stats</a>
+    </div>
+  </footer>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
