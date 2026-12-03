@@ -127,13 +127,12 @@ function simulateKill(w, dist, armorTier, zone) {
     const raw = zone === 'head' ? headShot : zone === 'body' ? bodyShot : (shots % 2 === 0 ? headShot : bodyShot);
     shots++;
     if (ap > 0) {
-      const blockedDmg = Math.ceil(raw * (1 - block));
-      if (blockedDmg <= ap) {
-        ap -= blockedDmg;
+      const mult = 1 - block;
+      const maxAbsorb = Math.ceil(ap / mult);
+      if (raw < maxAbsorb) {
+        ap = Math.max(0, ap - Math.ceil(raw * mult));
       } else {
-        // Overflow past armor carries into HP
-        const absorbedRaw = block < 1 ? ap / (1 - block) : raw;
-        const overflow = Math.max(0, raw - absorbedRaw);
+        const overflow = Math.max(0, raw - maxAbsorb);
         ap = 0;
         hp -= overflow;
       }

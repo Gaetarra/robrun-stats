@@ -8,7 +8,7 @@ An open-source, zero-dependency static web application documenting the hidden we
 
 - **Weapons Database (`data/weapons.json`)**: All 46 Mk1–Mk3 weapon variants across 17 base weapons with hidden ADS speed (`In/Out`), equip speed, official reload-cancel timings (`MinReloadCastTime`), true ADS spread (`±cm @ 50m` and degrees), first-10-shot recoil climb/rates, and optics zoom.
 - **Weapon 1v1 & Recoil Lab**:
-  - Live distance slider (`0–160 m`) + **Armor 1–5** TTK calculator (verified `100` Base HP, `50 AP/segment`, `0%` bleed-through, `25%` damage block on Armor 5 = `367` total EHP).
+  - Live distance slider (`0–160 m`) + **Body Armor** TTK calculator (verified `100` Base HP, `25 AP/segment`, `0%` bleed-through, `25%` damage block on Bastion Body Armor = `234` total EHP).
   - Interactive **30-Shot 2D Spray Pattern** overlay, **Damage/TTK Falloff** curve, and **20 Hz ADS Spread Bloom** simulator (plus 8-pellet Shotgun rings).
 - **Vehicles & Augmentation Builder (`data/cars.json`)**:
   - All 8 player vehicles with exact per-car augmentation bonuses (`ECU`, `Turbo Kit`, `Intercooler`, `Steering Rack`, `Brake/Racing Rotor`, `Trunk Bags`, `Cargo Rack`).

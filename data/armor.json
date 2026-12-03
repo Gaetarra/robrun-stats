@@ -3,7 +3,7 @@
   "base_hp": 100,
   "critical_hp": 20,
   "knockout_hp": 150,
-  "segment_ap": 50,
+  "segment_ap": 25,
   "tiers": [
     {
       "id": "none",
@@ -16,48 +16,48 @@
     },
     {
       "id": "armor_1",
-      "name": "Armor 1 (Mk1-2)",
+      "name": "Light Body Armor (1 seg)",
       "segments": 1,
+      "ap": 25,
+      "blocking_rate": 0.0,
+      "eff_ap": 25,
+      "ehp": 125
+    },
+    {
+      "id": "armor_2",
+      "name": "Medium Body Armor (2 segs)",
+      "segments": 2,
       "ap": 50,
       "blocking_rate": 0.0,
       "eff_ap": 50,
       "ehp": 150
     },
     {
-      "id": "armor_2",
-      "name": "Armor 2 (Mk1-3)",
-      "segments": 2,
+      "id": "armor_3",
+      "name": "Heavy Body Armor (3 segs)",
+      "segments": 3,
+      "ap": 75,
+      "blocking_rate": 0.0,
+      "eff_ap": 75,
+      "ehp": 175
+    },
+    {
+      "id": "armor_4",
+      "name": "Assault Body Armor (4 segs)",
+      "segments": 4,
       "ap": 100,
       "blocking_rate": 0.0,
       "eff_ap": 100,
       "ehp": 200
     },
     {
-      "id": "armor_3",
-      "name": "Armor 3 (Mk1-3)",
-      "segments": 3,
-      "ap": 150,
-      "blocking_rate": 0.0,
-      "eff_ap": 150,
-      "ehp": 250
-    },
-    {
-      "id": "armor_4",
-      "name": "Armor 4 (Mk1-3)",
-      "segments": 4,
-      "ap": 200,
-      "blocking_rate": 0.0,
-      "eff_ap": 200,
-      "ehp": 300
-    },
-    {
       "id": "armor_5",
-      "name": "Armor 5 (Mk1)",
+      "name": "Bastion Body Armor (4 segs)",
       "segments": 4,
-      "ap": 200,
+      "ap": 100,
       "blocking_rate": 0.25,
-      "eff_ap": 267,
-      "ehp": 367
+      "eff_ap": 134,
+      "ehp": 234
     }
   ]
 }
