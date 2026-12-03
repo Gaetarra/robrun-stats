@@ -26,11 +26,24 @@ const state = {
   cmpArmorId: 'armor_3',
   cmpZone: 'body',
   falloffMode: 'ttk',
+  falloffZoom: 60,
 
   // Vehicles & Augments
   carA: { id: 'longhorn_titan_1', ecu: 0, turbo: 0, cooling: 0, steer: 0, susp: 0, bags: 0, cargo: 0 },
   carB: { id: 'royal_e_1', ecu: 0, turbo: 0, cooling: 0, steer: 0, susp: 0, bags: 0, cargo: 0 },
-  carSort: { key: 'tier_idx', dir: 1 }
+  carSort: { key: 'tier_idx', dir: 1 },
+  steerVisMode: 'uturn',
+  steerSpeedKmh: 85,
+  steerThrottle: true,
+
+  // Interactive hover cursors
+  hover: {
+    falloff: null,
+    recoil: null,
+    spread: null,
+    carAccel: null,
+    carGrip: null
+  }
 };
 
 const TIER_ORDER = { Starter: 0, 'Tier 1': 1, 'Tier 2': 2, 'Tier 3': 3, 'Tier 4': 4 };
@@ -58,6 +71,7 @@ async function init() {
   setupWeaponsTab();
   setupCompareTab();
   setupVehiclesTab();
+  setupCanvasInteractions();
 
   renderWeaponsTab();
   renderCompareTab();
@@ -147,8 +161,8 @@ function simulateKill(w, dist, armorTier, zone) {
   return { dmg: baseBody, effDmg: avgShot, stk: shots, ttkMs, dps };
 }
 
-function simulateSpread20Hz(w, maxSec = 2.2) {
-  const dt = 0.05; // 20 Hz server tick
+function simulateSpread20Hz(w, maxSec = 2.0) {
+  const dt = 0.05;
   const cd = w.shot_cd_ms / 1000;
   let s = w.ads_spread_min;
   let nextShot = 0;
@@ -166,6 +180,34 @@ function simulateSpread20Hz(w, maxSec = 2.2) {
     pts.push({ t: t + dt, s });
   }
   return pts;
+}
+
+function sampleTraceY(pts, tVal, xKey = 't', yKey = 's') {
+  if (!pts.length) return 0;
+  if (tVal <= pts[0][xKey]) return pts[0][yKey];
+  for (let i = 1; i < pts.length; i++) {
+    if (pts[i][xKey] >= tVal) {
+      const p0 = pts[i - 1], p1 = pts[i];
+      const span = p1[xKey] - p0[xKey];
+      if (span <= 1e-6) return p1[yKey];
+      const frac = (tVal - p0[xKey]) / span;
+      return p0[yKey] + (p1[yKey] - p0[yKey]) * frac;
+    }
+  }
+  return pts[pts.length - 1][yKey];
+}
+
+function sampleCurveY(curve, xVal) {
+  if (!curve.length) return 0;
+  if (xVal <= curve[0][0]) return curve[0][1];
+  for (let i = 1; i < curve.length; i++) {
+    if (curve[i][0] >= xVal) {
+      const [x0, y0] = curve[i - 1], [x1, y1] = curve[i];
+      const f = x1 > x0 ? (xVal - x0) / (x1 - x0) : 0;
+      return y0 + (y1 - y0) * f;
+    }
+  }
+  return curve[curve.length - 1][1];
 }
 
 // ==================== TAB 1: WEAPONS DB ====================
@@ -308,9 +350,7 @@ function setupCompareTab() {
 
   const distEl = document.getElementById('cmp-dist');
   distEl.addEventListener('input', () => {
-    state.cmpDist = Number(distEl.value);
-    document.getElementById('cmp-dist-val').textContent = `${state.cmpDist} m`;
-    renderCompareTab();
+    setCompareDistance(Number(distEl.value));
   });
 
   const armorSel = document.getElementById('cmp-armor');
@@ -335,6 +375,25 @@ function setupCompareTab() {
     document.querySelectorAll('#falloff-mode button').forEach(b => b.classList.toggle('active', b === btn));
     renderCompareCanvases();
   });
+
+  document.getElementById('falloff-zoom').addEventListener('click', e => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    state.falloffZoom = Number(btn.dataset.zoom);
+    document.querySelectorAll('#falloff-zoom button').forEach(b => b.classList.toggle('active', b === btn));
+    renderCompareCanvases();
+  });
+}
+
+function setCompareDistance(d) {
+  state.cmpDist = Math.max(0, Math.min(160, Math.round(d)));
+  document.getElementById('cmp-dist').value = String(state.cmpDist);
+  document.getElementById('cmp-dist-val').textContent = `${state.cmpDist} m`;
+  if (state.cmpDist > 60 && state.falloffZoom === 60) {
+    state.falloffZoom = 160;
+    document.querySelectorAll('#falloff-zoom button').forEach(b => b.classList.toggle('active', Number(b.dataset.zoom) === 160));
+  }
+  renderCompareTab();
 }
 
 function getWeapon(id) {
@@ -345,6 +404,16 @@ function getArmorTier() {
   return state.armor.tiers.find(t => t.id === state.cmpArmorId) || state.armor.tiers[0];
 }
 
+function getDistanceContextLabel(d) {
+  if (d <= 6) return 'Indoor Room / Point-Blank (1 car length · Very Common)';
+  if (d <= 14) return 'Across a 2-Lane City Street (Very Common!)';
+  if (d <= 26) return 'Across a Looty Bay Intersection (Most Common Combat!)';
+  if (d <= 45) return 'Half a City Block / Parking Lot (Common Mid-Range)';
+  if (d <= 75) return 'Full City Block Down a Street (Mid-Long Range)';
+  if (d <= 115) return 'Down a Main Boulevard / Bridge (Long Range)';
+  return 'Extreme Sniper / Highway Sightline (Rare)';
+}
+
 function renderCompareTab() {
   const a = getWeapon(state.cmpA);
   const b = getWeapon(state.cmpB);
@@ -352,11 +421,10 @@ function renderCompareTab() {
   const simA = simulateKill(a, state.cmpDist, armor, state.cmpZone);
   const simB = simulateKill(b, state.cmpDist, armor, state.cmpZone);
 
-  const adsTtkA = simA.ttkMs + a.ads_in_ms;
-  const adsTtkB = simB.ttkMs + b.ads_in_ms;
-
   const zoneTxt = state.cmpZone === 'body' ? 'Body' : state.cmpZone === 'head' ? 'Head' : '50/50';
   document.getElementById('cmp-context-badge').textContent = `${state.cmpDist} m · ${armor.name} (${armor.ehp} EHP) · ${zoneTxt}`;
+  document.getElementById('vis-dist-title').textContent = `${state.cmpDist} m`;
+  document.getElementById('vis-dist-context').textContent = getDistanceContextLabel(state.cmpDist);
 
   const renderCard = (w, sim, otherSim, otherW, side) => {
     const adsTtk = sim.ttkMs + w.ads_in_ms;
@@ -448,7 +516,7 @@ function renderCompareBarsHTML(rows) {
   }).join('');
 }
 
-// ==================== CANVAS HELPERS ====================
+// ==================== CANVAS & TOOLTIP HELPERS ====================
 function setupCanvas(id, height) {
   const canvas = document.getElementById(id);
   if (!canvas) return null;
@@ -463,6 +531,27 @@ function setupCanvas(id, height) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
   return { ctx, w, h };
+}
+
+function showTooltip(id, mx, my, canvasW, canvasH, html) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.innerHTML = html;
+  el.style.display = 'block';
+  const tw = el.offsetWidth || 190;
+  const th = el.offsetHeight || 85;
+  let left = mx + 14;
+  if (left + tw > canvasW - 8) left = mx - tw - 14;
+  left = Math.max(6, left);
+  let top = my - th / 2;
+  top = Math.max(6, Math.min(canvasH - th - 6, top));
+  el.style.left = `${left}px`;
+  el.style.top = `${top}px`;
+}
+
+function hideTooltip(id) {
+  const el = document.getElementById(id);
+  if (el) el.style.display = 'none';
 }
 
 function drawGrid(ctx, pad, pw, ph, xTicks, yTicks, xFmt, yFmt, xLabel, yLabel) {
@@ -534,13 +623,354 @@ function drawLegend(ctx, x, y, items) {
   }
 }
 
+// ==================== INTERACTIVE HOVER BINDING ====================
+function bindHover(canvasId, key, redrawFn, onClickFn) {
+  const el = document.getElementById(canvasId);
+  if (!el) return;
+  el.style.cursor = onClickFn ? 'crosshair' : 'default';
+  el.addEventListener('mousemove', e => {
+    const r = el.getBoundingClientRect();
+    state.hover[key] = { mx: e.clientX - r.left, my: e.clientY - r.top, w: r.width, h: r.height };
+    redrawFn();
+  });
+  el.addEventListener('mouseleave', () => {
+    state.hover[key] = null;
+    redrawFn();
+  });
+  if (onClickFn) {
+    el.addEventListener('click', e => {
+      const r = el.getBoundingClientRect();
+      onClickFn(e.clientX - r.left, e.clientY - r.top, r.width, r.height);
+    });
+  }
+}
+
+function setupCanvasInteractions() {
+  bindHover('canvas-falloff', 'falloff',
+    () => drawFalloffCanvas(getWeapon(state.cmpA), getWeapon(state.cmpB)),
+    (mx, _my, w) => {
+      const pad = { l: 56, r: 20 };
+      const pw = w - pad.l - pad.r;
+      if (mx >= pad.l && mx <= pad.l + pw) {
+        const d = ((mx - pad.l) / pw) * state.falloffZoom;
+        setCompareDistance(d);
+      }
+    }
+  );
+  bindHover('canvas-recoil', 'recoil', () => drawRecoilCanvas(getWeapon(state.cmpA), getWeapon(state.cmpB)));
+  bindHover('canvas-spread', 'spread', () => drawSpreadCanvas(getWeapon(state.cmpA), getWeapon(state.cmpB)));
+  bindHover('canvas-car-accel', 'carAccel', () => drawCarAccelCanvas(evalCarBuild(state.carA), evalCarBuild(state.carB)));
+  bindHover('canvas-car-grip', 'carGrip', () => drawCarGripCanvas(evalCarBuild(state.carA), evalCarBuild(state.carB)));
+}
+
 // ==================== WEAPON CANVASES ====================
 function renderCompareCanvases() {
   const a = getWeapon(state.cmpA);
   const b = getWeapon(state.cmpB);
+  drawDistanceVisualizer(a, b);
   drawRecoilCanvas(a, b);
   drawFalloffCanvas(a, b);
   drawSpreadCanvas(a, b);
+}
+
+// VISUALIZER 1: 3D Perspective Sight Picture + Top-Down Looty Bay Street Scale
+function drawDistanceVisualizer(a, b) {
+  const c = setupCanvas('canvas-distance-vis', 270);
+  if (!c) return;
+  const { ctx, w, h } = c;
+  const dist = Math.max(2, state.cmpDist);
+  const splitX = w >= 660 ? Math.round(w * 0.56) : w;
+
+  // --- LEFT PANEL: Perspective Sight Picture ---
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, splitX, h);
+  ctx.clip();
+
+  const horizonY = Math.round(h * 0.44);
+  const cx = Math.round(splitX * 0.48);
+
+  // Sky & Ground gradients
+  const sky = ctx.createLinearGradient(0, 0, 0, horizonY);
+  sky.addColorStop(0, '#0b1426');
+  sky.addColorStop(1, '#162542');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, splitX, horizonY);
+
+  const ground = ctx.createLinearGradient(0, horizonY, 0, h);
+  ground.addColorStop(0, '#131b2b');
+  ground.addColorStop(1, '#1e293b');
+  ctx.fillStyle = ground;
+  ctx.fillRect(0, horizonY, splitX, h - horizonY);
+
+  // Stylized Looty Bay city skyline silhouettes on horizon
+  ctx.fillStyle = '#0e172a';
+  const bldgs = [[0.02, 42, 34], [0.10, 52, 54], [0.22, 48, 30], [0.34, 38, 22], [0.64, 44, 28], [0.74, 58, 52], [0.86, 52, 38]];
+  for (const [fx, bw, bh] of bldgs) {
+    ctx.fillRect(fx * splitX, horizonY - bh, bw, bh);
+  }
+
+  // Perspective 2-lane street (10 m wide)
+  ctx.fillStyle = '#182234';
+  ctx.beginPath();
+  ctx.moveTo(cx - 18, horizonY);
+  ctx.lineTo(cx + 18, horizonY);
+  ctx.lineTo(cx + splitX * 0.52, h);
+  ctx.lineTo(cx - splitX * 0.52, h);
+  ctx.closePath();
+  ctx.fill();
+
+  // Sidewalk curbs
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(cx - 18, horizonY); ctx.lineTo(cx - splitX * 0.52, h);
+  ctx.moveTo(cx + 18, horizonY); ctx.lineTo(cx + splitX * 0.52, h);
+  ctx.stroke();
+
+  // Dashed yellow centerline
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.35)';
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([7, 9]);
+  ctx.beginPath();
+  ctx.moveTo(cx, horizonY);
+  ctx.lineTo(cx, h);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // True angular scale (vertical FOV = 55 deg, comparable to ROB RUN 3P/ADS view)
+  const fovRad = (55 * Math.PI) / 180;
+  const visibleHeightM = 2 * dist * Math.tan(fovRad / 2);
+  const pxPerM = Math.min(115, h / Math.max(visibleHeightM, 1.5));
+
+  const targetHeightPx = 1.8 * pxPerM;
+  const feetY = Math.min(h - 14, horizonY + targetHeightPx * 0.72);
+  const headTopY = feetY - targetHeightPx;
+
+  // Parked SUV (Longhorn Titan ~2.0m wide × 1.85m tall) beside target for scale
+  const suvW = 2.05 * pxPerM;
+  const suvH = 1.85 * pxPerM;
+  const suvX = cx + 1.15 * pxPerM;
+  if (suvX < splitX - 10 && suvW > 3) {
+    ctx.fillStyle = 'rgba(51, 65, 85, 0.78)';
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 1;
+    // Lower body
+    ctx.fillRect(suvX, feetY - suvH * 0.62, suvW, suvH * 0.52);
+    ctx.strokeRect(suvX, feetY - suvH * 0.62, suvW, suvH * 0.52);
+    // Cabin roof
+    ctx.fillRect(suvX + suvW * 0.12, feetY - suvH, suvW * 0.76, suvH * 0.38);
+    ctx.strokeRect(suvX + suvW * 0.12, feetY - suvH, suvW * 0.76, suvH * 0.38);
+    // Wheels
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(suvX + suvW * 0.06, feetY - suvH * 0.18, suvW * 0.18, suvH * 0.18);
+    ctx.fillRect(suvX + suvW * 0.76, feetY - suvH * 0.18, suvW * 0.18, suvH * 0.18);
+    if (suvW > 22) {
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '10px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('SUV (1.9m)', suvX + suvW / 2, feetY - suvH - 5);
+    }
+  }
+
+  // Draw true-scale 1.8m enemy silhouette at cx
+  const headR = Math.max(1.8, 0.12 * pxPerM);
+  const shoulderW = Math.max(3.5, 0.46 * pxPerM);
+  const torsoH = 0.56 * pxPerM;
+  const legH = 0.90 * pxPerM;
+  const headCY = headTopY + headR;
+  const neckY = headTopY + headR * 2.15;
+  const waistY = neckY + torsoH;
+
+  ctx.fillStyle = '#cbd5e1';
+  // Head
+  ctx.beginPath();
+  ctx.arc(cx, headCY, headR, 0, Math.PI * 2);
+  ctx.fill();
+  // Torso
+  ctx.fillRect(cx - shoulderW / 2, neckY, shoulderW, torsoH);
+  // Legs
+  const legW = Math.max(1.5, shoulderW * 0.38);
+  ctx.fillRect(cx - shoulderW * 0.44, waistY, legW, legH);
+  ctx.fillRect(cx + shoulderW * 0.06, waistY, legW, legH);
+
+  // Aim point (upper chest / head)
+  const aimY = state.cmpZone === 'head' ? headCY : neckY + torsoH * 0.38;
+
+  // Overlay TRUE ADS Spread circles for Weapon A & B directly on the target!
+  const drawSpreadRings = (wep, col) => {
+    const rMinM = wep.pellets > 1 ? Math.tan((state.shotgunRings.ads * Math.PI) / 180) * dist : wep.ads_spread_min * dist;
+    const rMaxM = wep.pellets > 1 ? Math.tan((state.shotgunRings.hip * Math.PI) / 180) * dist : wep.ads_spread_max * dist;
+    const rMinPx = Math.max(2, rMinM * pxPerM);
+    const rMaxPx = Math.max(3, rMaxM * pxPerM);
+
+    // Outer max-bloom (or hip shotgun) ring
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 1.3;
+    ctx.globalAlpha = 0.45;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.arc(cx, aimY, rMaxPx, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Inner 1st-shot ADS ring
+    ctx.globalAlpha = 0.95;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, aimY, rMinPx, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  };
+  drawSpreadRings(a, COLOR_A);
+  drawSpreadRings(b, COLOR_B);
+
+  // Center sight dot
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.arc(cx, aimY, 2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Perspective HUD labels
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '700 11.5px system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(`SIGHT PICTURE @ ${state.cmpDist} m (55° FOV)`, 12, 18);
+
+  const aMinCm = (a.pellets > 1 ? Math.tan((state.shotgunRings.ads * Math.PI) / 180) * dist * 100 : a.ads_spread_min * dist * 100).toFixed(0);
+  const aMaxCm = (a.pellets > 1 ? Math.tan((state.shotgunRings.hip * Math.PI) / 180) * dist * 100 : a.ads_spread_max * dist * 100).toFixed(0);
+  const bMinCm = (b.pellets > 1 ? Math.tan((state.shotgunRings.ads * Math.PI) / 180) * dist * 100 : b.ads_spread_min * dist * 100).toFixed(0);
+  const bMaxCm = (b.pellets > 1 ? Math.tan((state.shotgunRings.hip * Math.PI) / 180) * dist * 100 : b.ads_spread_max * dist * 100).toFixed(0);
+
+  ctx.font = '11px ui-monospace, monospace';
+  ctx.fillStyle = COLOR_A;
+  ctx.fillText(`● ${a.name}: ±${aMinCm}cm (${a.pellets > 1 ? 'ADS 1.2°' : '1st'}) / ±${aMaxCm}cm (${a.pellets > 1 ? 'Hip' : 'max'})`, 12, h - 26);
+  ctx.fillStyle = COLOR_B;
+  ctx.fillText(`● ${b.name}: ±${bMinCm}cm (${b.pellets > 1 ? 'ADS 1.2°' : '1st'}) / ±${bMaxCm}cm (${b.pellets > 1 ? 'Hip' : 'max'})`, 12, h - 10);
+  ctx.restore();
+
+  // --- RIGHT PANEL: Top-Down Looty Bay Street Scale ---
+  if (splitX < w) {
+    const rw = w - splitX;
+    ctx.save();
+    ctx.strokeStyle = COLOR_AXIS;
+    ctx.beginPath();
+    ctx.moveTo(splitX, 0);
+    ctx.lineTo(splitX, h);
+    ctx.stroke();
+
+    ctx.fillStyle = '#0c1424';
+    ctx.fillRect(splitX + 1, 0, rw - 1, h);
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '700 11.5px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('TOP-DOWN LOOTY BAY STREET SCALE', splitX + 14, 18);
+
+    // Map scale adapts smoothly: 0..60m when dist<=55, else 0..160m
+    const mapMaxM = state.cmpDist <= 55 ? 60 : 160;
+    const x0 = splitX + 26;
+    const x1 = w - 20;
+    const mapW = x1 - x0;
+    const pxM = mapW / mapMaxM;
+    const roadCY = Math.round(h * 0.56);
+    const roadH = Math.max(26, Math.min(54, 10 * pxM)); // 10m wide street
+
+    // Buildings above & below street
+    ctx.fillStyle = '#141f35';
+    ctx.fillRect(x0, roadCY - roadH / 2 - 42, mapW, 34);
+    ctx.fillRect(x0, roadCY + roadH / 2 + 8, mapW, 34);
+
+    // Asphalt street
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(x0, roadCY - roadH / 2, mapW, roadH);
+    // Cross street intersection around 20-30m
+    const interX = x0 + 18 * pxM;
+    const interW = Math.min(12 * pxM, x1 - interX);
+    if (interW > 6) {
+      ctx.fillRect(interX, roadCY - roadH / 2 - 42, interW, roadH + 84);
+      ctx.fillStyle = '#64748b';
+      ctx.font = '9.5px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Intersection', interX + interW / 2, roadCY - roadH / 2 - 46);
+    }
+
+    // Center dashed line
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.35)';
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.moveTo(x0, roadCY);
+    ctx.lineTo(x1, roadCY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Parked car reference (5.1m long) near 10m
+    const carLen = Math.max(7, 5.1 * pxM);
+    const carW = Math.max(4, 2.0 * pxM);
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(x0 + 6 * pxM, roadCY + roadH * 0.14, carLen, carW);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '9.5px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Car (5m)', x0 + 6 * pxM + carLen / 2, roadCY + roadH / 2 + 20);
+
+    // Meter ruler ticks
+    const step = mapMaxM === 60 ? 10 : 40;
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '10px ui-monospace, monospace';
+    for (let m = 0; m <= mapMaxM; m += step) {
+      const tx = x0 + m * pxM;
+      ctx.strokeStyle = '#334155';
+      ctx.beginPath();
+      ctx.moveTo(tx, h - 34);
+      ctx.lineTo(tx, h - 28);
+      ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.fillText(`${m}m`, tx, h - 16);
+    }
+
+    // Player & Target dots + laser range line
+    const py = roadCY - roadH * 0.18;
+    const tx = x0 + Math.min(state.cmpDist, mapMaxM) * pxM;
+    ctx.strokeStyle = COLOR_A;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(x0, py);
+    ctx.lineTo(tx, py);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Player marker
+    ctx.fillStyle = COLOR_A;
+    ctx.beginPath(); ctx.arc(x0, py, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '600 10px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('YOU', x0 - 4, py - 10);
+
+    // Target marker
+    ctx.fillStyle = '#fb7185';
+    ctx.beginPath(); ctx.arc(tx, py, 5.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fb7185';
+    ctx.font = '700 11px ui-monospace, monospace';
+    ctx.textAlign = tx > x1 - 48 ? 'right' : 'center';
+    ctx.fillText(`${state.cmpDist}m`, tx, py - 10);
+
+    // Common combat zone bar (10–35m)
+    const cz0 = x0 + 10 * pxM;
+    const cz1 = x0 + Math.min(35, mapMaxM) * pxM;
+    ctx.fillStyle = 'rgba(52, 211, 153, 0.14)';
+    ctx.fillRect(cz0, 30, cz1 - cz0, 16);
+    ctx.strokeStyle = 'rgba(52, 211, 153, 0.5)';
+    ctx.strokeRect(cz0, 30, cz1 - cz0, 16);
+    ctx.fillStyle = '#34d399';
+    ctx.font = '600 10px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Typical Street Fight (10–35m)', (cz0 + cz1) / 2, 41);
+
+    ctx.restore();
+  }
 }
 
 function getRecoilTrace(w, n = 30) {
@@ -576,7 +1006,6 @@ function drawRecoilCanvas(a, b) {
   const mapX = x => pad.l + ((x + maxAbsX) / (2 * maxAbsX)) * pw;
   const mapY = y => pad.t + ph * (1 - y / maxY);
 
-  // Zero centerline
   ctx.strokeStyle = '#64748b';
   ctx.setLineDash([4, 4]);
   ctx.beginPath();
@@ -621,6 +1050,41 @@ function drawRecoilCanvas(a, b) {
     { color: COLOR_A, label: `${a.name} (${trA.length - 1}sh)` },
     { color: COLOR_B, label: `${b.name} (${trB.length - 1}sh)` }
   ]);
+
+  // Hover nearest shot
+  const hv = state.hover.recoil;
+  if (hv && hv.mx >= pad.l && hv.mx <= pad.l + pw && hv.my >= pad.t && hv.my <= pad.t + ph) {
+    let bestIdx = 1, bestDist = Infinity;
+    for (let i = 1; i < Math.max(trA.length, trB.length); i++) {
+      for (const tr of [trA, trB]) {
+        if (i >= tr.length) continue;
+        const d = Math.hypot(mapX(tr[i].x) - hv.mx, mapY(tr[i].y) - hv.my);
+        if (d < bestDist) { bestDist = d; bestIdx = i; }
+      }
+    }
+    if (bestDist < 55) {
+      const pA = trA[Math.min(bestIdx, trA.length - 1)];
+      const pB = trB[Math.min(bestIdx, trB.length - 1)];
+      for (const [p, col] of [[pA, COLOR_A], [pB, COLOR_B]]) {
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(mapX(p.x), mapY(p.y), 6.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = col;
+        ctx.fill();
+      }
+      showTooltip('tt-recoil', hv.mx, hv.my, w, h, `
+        <div class="tt-hdr">Shot #${bestIdx} Cumulative</div>
+        <div class="tt-row"><span class="tt-a">${a.name}</span><span>↑${pA.y.toFixed(2)}° · ${pA.x >= 0 ? '+' : ''}${pA.x.toFixed(2)}° X</span></div>
+        <div class="tt-row"><span class="tt-b">${b.name}</span><span>↑${pB.y.toFixed(2)}° · ${pB.x >= 0 ? '+' : ''}${pB.x.toFixed(2)}° X</span></div>
+      `);
+    } else {
+      hideTooltip('tt-recoil');
+    }
+  } else {
+    hideTooltip('tt-recoil');
+  }
 }
 
 function drawFalloffCanvas(a, b) {
@@ -631,13 +1095,14 @@ function drawFalloffCanvas(a, b) {
   const pw = w - pad.l - pad.r;
   const ph = h - pad.t - pad.b;
 
-  const maxD = 160;
+  const maxD = state.falloffZoom;
   const armor = getArmorTier();
   const isTtk = state.falloffMode === 'ttk';
 
+  const stepD = maxD <= 60 ? 1 : 2;
   const sample = (wep) => {
     const pts = [];
-    for (let d = 0; d <= maxD; d += 2) {
+    for (let d = 0; d <= maxD; d += stepD) {
       const s = simulateKill(wep, d, armor, state.cmpZone);
       const y = isTtk ? (Number.isFinite(s.ttkMs) ? s.ttkMs : null) : s.effDmg;
       pts.push({ d, y });
@@ -648,9 +1113,10 @@ function drawFalloffCanvas(a, b) {
   const pA = sample(a);
   const pB = sample(b);
   const vals = [...pA, ...pB].map(p => p.y).filter(v => v !== null && v > 0);
-  const maxY = Math.max(isTtk ? 600 : 30, ...(vals.length ? vals : [100])) * 1.12;
+  const maxY = Math.max(isTtk ? 500 : 25, ...(vals.length ? vals : [100])) * 1.15;
 
-  const xTicks = [0, 40, 80, 120, 160].map(v => ({ val: v, frac: v / maxD }));
+  const xMarks = maxD <= 60 ? [0, 15, 30, 45, 60] : [0, 40, 80, 120, 160];
+  const xTicks = xMarks.map(v => ({ val: v, frac: v / maxD }));
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map(f => ({ val: maxY * f, frac: f }));
   drawGrid(ctx, pad, pw, ph, xTicks, yTicks, v => `${v}m`, v => isTtk ? `${Math.round(v)}` : `${v.toFixed(0)}`, 'Distance (meters)', isTtk ? 'TTK (ms) — lower is faster' : 'Damage per Shot');
 
@@ -675,24 +1141,73 @@ function drawFalloffCanvas(a, b) {
   drawCurve(pB, COLOR_B);
 
   // Selected distance vertical line
-  const dx = mapX(state.cmpDist);
-  ctx.strokeStyle = '#e2e8f0';
-  ctx.lineWidth = 1.2;
-  ctx.setLineDash([4, 4]);
-  ctx.beginPath();
-  ctx.moveTo(dx, pad.t);
-  ctx.lineTo(dx, pad.t + ph);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = '600 11px ui-monospace, monospace';
-  ctx.textAlign = dx > pad.l + pw - 50 ? 'right' : 'left';
-  ctx.fillText(`${state.cmpDist}m`, dx + (dx > pad.l + pw - 50 ? -5 : 5), pad.t + 12);
+  if (state.cmpDist <= maxD) {
+    const dx = mapX(state.cmpDist);
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.75)';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(dx, pad.t);
+    ctx.lineTo(dx, pad.t + ph);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '600 11px ui-monospace, monospace';
+    ctx.textAlign = dx > pad.l + pw - 50 ? 'right' : 'left';
+    ctx.fillText(`${state.cmpDist}m`, dx + (dx > pad.l + pw - 50 ? -5 : 5), pad.t + 12);
+  }
 
   drawLegend(ctx, pad.l, 16, [
     { color: COLOR_A, label: a.name },
     { color: COLOR_B, label: b.name }
   ]);
+
+  // Interactive hover crosshair + exact tooltip!
+  const hv = state.hover.falloff;
+  if (hv && hv.mx >= pad.l && hv.mx <= pad.l + pw && hv.my >= pad.t && hv.my <= pad.t + ph) {
+    const hd = Math.max(0, Math.min(maxD, Math.round(((hv.mx - pad.l) / pw) * maxD)));
+    const hx = mapX(hd);
+    const sA = simulateKill(a, hd, armor, state.cmpZone);
+    const sB = simulateKill(b, hd, armor, state.cmpZone);
+    const yA = isTtk ? (Number.isFinite(sA.ttkMs) ? sA.ttkMs : null) : sA.effDmg;
+    const yB = isTtk ? (Number.isFinite(sB.ttkMs) ? sB.ttkMs : null) : sB.effDmg;
+
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.6)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(hx, pad.t);
+    ctx.lineTo(hx, pad.t + ph);
+    ctx.stroke();
+
+    if (yA !== null) {
+      ctx.fillStyle = COLOR_A; ctx.beginPath(); ctx.arc(hx, mapY(yA), 4.5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#090e1a'; ctx.lineWidth = 1.5; ctx.stroke();
+    }
+    if (yB !== null) {
+      ctx.fillStyle = COLOR_B; ctx.beginPath(); ctx.arc(hx, mapY(yB), 4.5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#090e1a'; ctx.lineWidth = 1.5; ctx.stroke();
+    }
+
+    let deltaLine = '';
+    if (isTtk && Number.isFinite(sA.ttkMs) && Number.isFinite(sB.ttkMs)) {
+      const diff = sA.ttkMs - sB.ttkMs;
+      deltaLine = diff === 0 ? 'Exact tie at this distance'
+        : diff < 0 ? `${a.name} faster by ${-diff} ms` : `${b.name} faster by ${diff} ms`;
+    } else if (!isTtk) {
+      const diff = sA.effDmg - sB.effDmg;
+      deltaLine = Math.abs(diff) < 0.05 ? 'Same damage/shot'
+        : diff > 0 ? `${a.name} +${diff.toFixed(1)} dmg/shot` : `${b.name} +${(-diff).toFixed(1)} dmg/shot`;
+    }
+
+    showTooltip('tt-falloff', hv.mx, hv.my, w, h, `
+      <div class="tt-hdr">${hd} m · ${armor.name.split(' (')[0]}</div>
+      <div class="tt-row"><span class="tt-a">${a.name}</span><span>${Number.isFinite(sA.ttkMs) ? `${sA.ttkMs} ms (${sA.stk}sh · ${sA.effDmg.toFixed(1)}d)` : 'OOR'}</span></div>
+      <div class="tt-row"><span class="tt-b">${b.name}</span><span>${Number.isFinite(sB.ttkMs) ? `${sB.ttkMs} ms (${sB.stk}sh · ${sB.effDmg.toFixed(1)}d)` : 'OOR'}</span></div>
+      ${deltaLine ? `<div class="tt-win">${deltaLine} · Click to lock</div>` : ''}
+    `);
+  } else {
+    hideTooltip('tt-falloff');
+  }
 }
 
 function drawSpreadCanvas(a, b) {
@@ -743,33 +1258,44 @@ function drawSpreadCanvas(a, b) {
     { color: COLOR_B, label: `${b.name} (±${toCm(b.ads_spread_min).toFixed(1)}→±${toCm(b.ads_spread_max).toFixed(1)} cm)` }
   ]);
 
+  // Hover tooltip
+  const hv = state.hover.spread;
+  if (hv && hv.mx >= pad.l && hv.mx <= pad.l + pw && hv.my >= pad.t && hv.my <= pad.t + ph) {
+    const ht = ((hv.mx - pad.l) / pw) * maxSec;
+    const sA = sampleTraceY(trA, ht, 't', 's');
+    const sB = sampleTraceY(trB, ht, 't', 's');
+    const hx = mapX(ht);
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.5)';
+    ctx.beginPath(); ctx.moveTo(hx, pad.t); ctx.lineTo(hx, pad.t + ph); ctx.stroke();
+    ctx.fillStyle = COLOR_A; ctx.beginPath(); ctx.arc(hx, mapY(toCm(sA)), 4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = COLOR_B; ctx.beginPath(); ctx.arc(hx, mapY(toCm(sB)), 4, 0, Math.PI * 2); ctx.fill();
+    showTooltip('tt-spread', hv.mx, hv.my, w, h, `
+      <div class="tt-hdr">t = ${ht.toFixed(2)} s @ ${dist} m</div>
+      <div class="tt-row"><span class="tt-a">${a.name}</span><span>±${toCm(sA).toFixed(1)} cm</span></div>
+      <div class="tt-row"><span class="tt-b">${b.name}</span><span>±${toCm(sB).toFixed(1)} cm</span></div>
+    `);
+  } else {
+    hideTooltip('tt-spread');
+  }
+
   if (hasShotgun) {
     const cx = w - rightPanelW / 2 - 6;
     const cy = pad.t + ph / 2 + 6;
     const maxR = Math.min(rightPanelW, ph) * 0.41;
     const adsR = maxR * (state.shotgunRings.ads / state.shotgunRings.hip);
 
-    // Hip ring (4.5°)
     ctx.strokeStyle = 'rgba(251, 113, 133, 0.55)';
     ctx.lineWidth = 1.6;
     ctx.setLineDash([4, 3]);
-    ctx.beginPath();
-    ctx.arc(cx, cy, maxR, 0, Math.PI * 2);
-    ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, maxR, 0, Math.PI * 2); ctx.stroke();
     ctx.setLineDash([]);
 
-    // ADS ring (1.2°)
     ctx.strokeStyle = '#34d399';
     ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(cx, cy, adsR, 0, Math.PI * 2);
-    ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, adsR, 0, Math.PI * 2); ctx.stroke();
 
-    // 8 pellets around ADS ring (1 center + 7 ring)
     ctx.fillStyle = '#34d399';
-    ctx.beginPath();
-    ctx.arc(cx, cy, 2.5, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.beginPath(); ctx.arc(cx, cy, 2.5, 0, Math.PI * 2); ctx.fill();
     for (let k = 0; k < 7; k++) {
       const ang = (k / 7) * Math.PI * 2;
       ctx.beginPath();
@@ -794,6 +1320,14 @@ function getCar(id) {
   return state.cars.find(c => c.id === id) || state.cars[0];
 }
 
+function getPeakCurve(curve) {
+  let mx = 0;
+  for (const [deg, y] of curve) {
+    if (deg <= 25 && y > mx) mx = y;
+  }
+  return mx || 1;
+}
+
 function evalCarBuild(cfg) {
   const c = getCar(cfg.id);
   const ecuBonusMs = cfg.ecu > 0 ? (c.upgrades.ecu[cfg.ecu - 1]?.fwd_max_vel_ms || 0) : 0;
@@ -811,6 +1345,10 @@ function evalCarBuild(cfg) {
   const fwBlock = c.fw_block_stiff + (suspUpg?.fw_block || 0);
   const bwBlock = c.bw_block_stiff + (suspUpg?.bw_block || 0);
 
+  const fwPeakGrip = getPeakCurve(c.fw_lat_curve) * fwLat;
+  const bwPeakGrip = getPeakCurve(c.bw_lat_curve) * bwLat;
+  const stabilityMargin = bwPeakGrip - fwPeakGrip; // Positive = rear stays planted; negative = snap oversteer risk!
+
   const storageBonus = Math.min(cfg.bags, c.storage_upg_slots * 3);
   const cargoBonus = Math.min(cfg.cargo, c.cargo_upg_slots * 2);
   const storageLines = c.storage_lines_base + storageBonus;
@@ -827,6 +1365,7 @@ function evalCarBuild(cfg) {
     accDelta: turboBonus + coolBonus,
     gear1Acc,
     fwLat, bwLat,
+    fwPeakGrip, bwPeakGrip, stabilityMargin,
     fwBlock, bwBlock,
     storageLines, cargoSlots,
     sim, stockSim
@@ -901,6 +1440,26 @@ function setupVehiclesTab() {
     renderVehiclesTab();
   });
 
+  document.getElementById('steer-vis-mode').addEventListener('click', e => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    state.steerVisMode = btn.dataset.smode;
+    document.querySelectorAll('#steer-vis-mode button').forEach(b => b.classList.toggle('active', b === btn));
+    document.getElementById('steer-hs-controls').style.display = state.steerVisMode === 'highspeed' ? 'flex' : 'none';
+    renderCarCanvases();
+  });
+
+  document.getElementById('steer-speed').addEventListener('input', e => {
+    state.steerSpeedKmh = Number(e.target.value);
+    document.getElementById('steer-speed-val').textContent = `${state.steerSpeedKmh} km/h`;
+    renderCarCanvases();
+  });
+
+  document.getElementById('steer-throttle').addEventListener('change', e => {
+    state.steerThrottle = e.target.checked;
+    renderCarCanvases();
+  });
+
   document.querySelectorAll('#cars-table th[data-csort]').forEach(th => {
     th.addEventListener('click', () => {
       const key = th.dataset.csort;
@@ -927,15 +1486,15 @@ function renderCarBuilder(elId, sideKey, badgeText) {
   const coolOpts = `<option value="0">Stock (+0.00 m/s²)</option>` +
     c.upgrades.engine_cooling.map(u => `<option value="${u.tier}" ${cfg.cooling === u.tier ? 'selected' : ''}>${u.name} [${u.label}] (+${u.drive_acc.toFixed(2)} m/s²)</option>`).join('');
 
-  const steerOpts = `<option value="0">Stock (+0 / +0 Lat)</option>` +
-    c.upgrades.steering_rack.map(u => `<option value="${u.tier}" ${cfg.steer === u.tier ? 'selected' : ''}>${u.name} [${u.label}] (+${u.fw_lat.toFixed(3)} F / +${u.bw_lat.toFixed(2)} R)</option>`).join('');
+  const steerOpts = `<option value="0">Stock (+0 Front / +0 Rear)</option>` +
+    c.upgrades.steering_rack.map(u => `<option value="${u.tier}" ${cfg.steer === u.tier ? 'selected' : ''}>${u.name} [${u.label}] (+${u.fw_lat.toFixed(3)} Front / +${u.bw_lat.toFixed(2)} Rear)</option>`).join('');
 
-  const suspOpts = `<option value="0">Stock (+0 / +0 Lock)</option>` +
-    c.upgrades.suspension.map(u => `<option value="${u.tier}" ${cfg.susp === u.tier ? 'selected' : ''}>${u.name} [${u.label}] (+${u.fw_block.toFixed(3)} F / +${u.bw_block.toFixed(2)} R)</option>`).join('');
+  const suspOpts = `<option value="0">Stock (+0 Front / +0 Rear Lock)</option>` +
+    c.upgrades.suspension.map(u => `<option value="${u.tier}" ${cfg.susp === u.tier ? 'selected' : ''}>${u.name} [${u.label}] (+${u.fw_block.toFixed(3)} Front / +${u.bw_block.toFixed(2)} Rear)</option>`).join('');
 
   const maxBagBonus = c.storage_upg_slots * 3;
   const bagOpts = maxBagBonus === 0
-    ? `<option value="0">No bag slots (${c.storage_lines_base * 6} cells / ${c.storage_lines_base} lines fixed)</option>`
+    ? `<option value="0">No bag slots (${c.storage_lines_base * 6} cells fixed)</option>`
     : Array.from({ length: maxBagBonus + 1 }, (_, i) => `<option value="${i}" ${Math.min(cfg.bags, maxBagBonus) === i ? 'selected' : ''}>+${i * 6} cells / +${i}L (Total: ${(c.storage_lines_base + i) * 6} cells · ${c.storage_upg_slots} slot${c.storage_upg_slots > 1 ? 's' : ''})</option>`).join('');
 
   const maxCargoBonus = c.cargo_upg_slots * 2;
@@ -964,7 +1523,7 @@ function renderCarBuilder(elId, sideKey, badgeText) {
         <select data-field="cooling">${coolOpts}</select>
       </div>
       <div class="aug-slot">
-        <label><span>Steering Rack (Corner Grip)</span></label>
+        <label><span>Steering Rack (Tire Grip)</span><span class="tag tag-cyan">Stops Spin-Outs</span></label>
         <select data-field="steer">${steerOpts}</select>
       </div>
       <div class="aug-slot">
@@ -1017,8 +1576,8 @@ function renderVehiclesTab() {
 
   const a = evalCarBuild(state.carA);
   const b = evalCarBuild(state.carB);
-
   const fmtTime = (t) => t !== null ? `${t.toFixed(2)} s` : 'N/A';
+  const fmtStab = (m) => m >= 0.01 ? `+${m.toFixed(3)} (Planted)` : `${m.toFixed(3)} (Tail Loose!)`;
 
   const rows = [
     { header: 'Upgradeable Performance & Capacity (Live Build)' },
@@ -1026,9 +1585,10 @@ function renderVehiclesTab() {
     { label: 'Drive Accel (Gear 1)', a: a.driveAcc, b: b.driveAcc, fmtA: `${a.driveAcc.toFixed(2)} (${a.gear1Acc.toFixed(1)})`, fmtB: `${b.driveAcc.toFixed(2)} (${b.gear1Acc.toFixed(1)})`, higher: true },
     { label: 'Sim 0–60 km/h', a: a.sim.t60 ?? 9, b: b.sim.t60 ?? 9, fmtA: fmtTime(a.sim.t60), fmtB: fmtTime(b.sim.t60), higher: false },
     { label: 'Sim 0–80 km/h', a: a.sim.t80 ?? 9, b: b.sim.t80 ?? 9, fmtA: fmtTime(a.sim.t80), fmtB: fmtTime(b.sim.t80), higher: false },
-    { label: 'Front Lateral Grip', a: a.fwLat, b: b.fwLat, fmt: v => v.toFixed(3), higher: true },
-    { label: 'Rear Lateral Grip', a: a.bwLat, b: b.bwLat, fmt: v => v.toFixed(3), higher: true },
-    { label: 'Locked-Wheel Grip (F/R)', a: (a.fwBlock + a.bwBlock) / 2, b: (b.fwBlock + b.bwBlock) / 2, fmtA: `${a.fwBlock.toFixed(2)} / ${a.bwBlock.toFixed(2)}`, fmtB: `${b.fwBlock.toFixed(2)} / ${b.bwBlock.toFixed(2)}`, higher: true },
+    { label: 'Front Tire Grip (Turn-In)', a: a.fwLat, b: b.fwLat, fmt: v => v.toFixed(3), higher: true },
+    { label: 'Rear Tire Grip (Tail Hold)', a: a.bwLat, b: b.bwLat, fmt: v => v.toFixed(3), higher: true },
+    { label: 'High-Speed Tail Balance', a: a.stabilityMargin + 0.3, b: b.stabilityMargin + 0.3, fmtA: fmtStab(a.stabilityMargin), fmtB: fmtStab(b.stabilityMargin), rawA: a.stabilityMargin, rawB: b.stabilityMargin, higher: true },
+    { label: 'Locked-Wheel Grip (F / R)', a: (a.fwBlock + a.bwBlock) / 2, b: (b.fwBlock + b.bwBlock) / 2, fmtA: `${a.fwBlock.toFixed(2)} / ${a.bwBlock.toFixed(2)}`, fmtB: `${b.fwBlock.toFixed(2)} / ${b.bwBlock.toFixed(2)}`, higher: true },
     { label: 'Trunk Storage (6 cells/line)', a: a.storageLines, b: b.storageLines, fmt: v => `${v * 6} cells (${v}L)`, higher: true },
     { label: 'Large Cargo Slots', a: a.cargoSlots, b: b.cargoSlots, fmt: v => `${v} slots`, higher: true },
 
@@ -1052,8 +1612,376 @@ function renderVehiclesTab() {
 function renderCarCanvases() {
   const a = evalCarBuild(state.carA);
   const b = evalCarBuild(state.carB);
+  drawCarSteerVisualizer(a, b);
   drawCarAccelCanvas(a, b);
   drawCarGripCanvas(a, b);
+}
+
+// Helper: draw a crisp top-down car with individually steered front wheels + powered-wheel highlights
+function drawTopDownCar(ctx, cx, cy, angleRad, wbPx, twPx, steerRad, bodyColor, driveBias) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angleRad);
+
+  const len = wbPx * 1.45;
+  const wid = twPx * 1.24;
+  const wheelL = wbPx * 0.28;
+  const wheelW = twPx * 0.22;
+
+  // Body shadow & shell
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+  ctx.strokeStyle = bodyColor;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(-wid / 2, -len / 2, wid, len, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  // Windshield & rear glass (front is -Y)
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.28)';
+  ctx.fillRect(-wid * 0.36, -len * 0.26, wid * 0.72, len * 0.19);
+  ctx.fillRect(-wid * 0.34, len * 0.14, wid * 0.68, len * 0.13);
+
+  // Headlight glow at front (-Y)
+  ctx.fillStyle = '#fef08a';
+  ctx.fillRect(-wid * 0.38, -len / 2 - 1, wid * 0.22, 3);
+  ctx.fillRect(wid * 0.16, -len / 2 - 1, wid * 0.22, 3);
+
+  const frontPowered = driveBias > 0.05;
+  const rearPowered = driveBias < 0.95;
+
+  const drawWheel = (wx, wy, rot, powered) => {
+    ctx.save();
+    ctx.translate(wx, wy);
+    ctx.rotate(rot);
+    ctx.fillStyle = powered ? '#f43f5e' : '#64748b';
+    ctx.strokeStyle = '#090e1a';
+    ctx.lineWidth = 1;
+    ctx.fillRect(-wheelW / 2, -wheelL / 2, wheelW, wheelL);
+    ctx.strokeRect(-wheelW / 2, -wheelL / 2, wheelW, wheelL);
+    ctx.restore();
+  };
+
+  // Front wheels (-Y)
+  drawWheel(-twPx / 2 - 1, -wbPx / 2, steerRad, frontPowered);
+  drawWheel(twPx / 2 + 1, -wbPx / 2, steerRad, frontPowered);
+  // Rear wheels (+Y)
+  drawWheel(-twPx / 2 - 1, wbPx / 2, 0, rearPowered);
+  drawWheel(twPx / 2 + 1, wbPx / 2, 0, rearPowered);
+
+  ctx.restore();
+}
+
+// VISUALIZER 2: Top-Down Looty Bay Street U-Turn & High-Speed Spin-Out Simulator
+function drawCarSteerVisualizer(a, b) {
+  const c = setupCanvas('canvas-car-steer', 340);
+  if (!c) return;
+  const { ctx, w, h } = c;
+
+  if (state.steerVisMode === 'uturn') {
+    // --- MODE 1: TRUE-TO-SCALE 10m LOOTY BAY 2-LANE STREET U-TURN COMPARISON ---
+    const maxDiamM = Math.max(16.5, a.car.turn_radius0_m * 2 + 2.5, b.car.turn_radius0_m * 2 + 2.5);
+    const pxPerM = Math.min((h - 92) / maxDiamM, (w - 80) / 30);
+
+    // Draw horizontal 10m 2-lane street lower down to leave crisp headroom for U-turn arcs & badges
+    const roadH = 10 * pxPerM;
+    const roadBot = Math.round(h - 32);
+    const roadTop = Math.round(roadBot - roadH);
+
+    // Sidewalks
+    ctx.fillStyle = '#131d31';
+    ctx.fillRect(0, 0, w, roadTop);
+    ctx.fillRect(0, roadBot, w, h - roadBot);
+
+    // Asphalt
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(0, roadTop, w, roadH);
+
+    // Curbs
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, roadTop); ctx.lineTo(w, roadTop);
+    ctx.moveTo(0, roadBot); ctx.lineTo(w, roadBot);
+    ctx.stroke();
+
+    // Dashed yellow center divider
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([10, 10]);
+    ctx.beginPath();
+    ctx.moveTo(0, (roadTop + roadBot) / 2);
+    ctx.lineTo(w, (roadTop + roadBot) / 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Road width dimension callout on far left
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(22, roadTop); ctx.lineTo(22, roadBot);
+    ctx.moveTo(17, roadTop); ctx.lineTo(27, roadTop);
+    ctx.moveTo(17, roadBot); ctx.lineTo(27, roadBot);
+    ctx.stroke();
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '600 10.5px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('10 m street', 30, (roadTop + roadBot) / 2 + 4);
+    ctx.fillStyle = '#64748b';
+    ctx.font = '10px system-ui, sans-serif';
+    ctx.fillText('SIDEWALK / CURB (Hitting this clips buildings or poles)', 120, roadTop - 8);
+
+    // Draw U-turn arcs for Car A (left half) and Car B (right half)
+    const drawUTurn = (build, centerX, col, labelPrefix) => {
+      const rM = build.car.turn_radius0_m;
+      const rPx = rM * pxPerM;
+      const startY = roadBot - 1.4 * pxPerM; // Starting in right-hand lane
+      const arcCY = startY - rPx;
+
+      // Full U-turn path (from bottom heading right, sweeping 180° up-and-left)
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.arc(centerX, arcCY, rPx, Math.PI / 2, -Math.PI / 2, true);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Highlight curb-jump warning if top of arc exceeds roadTop!
+      const topY = arcCY - rPx;
+      const jumpsCurb = topY < roadTop;
+      if (jumpsCurb) {
+        ctx.fillStyle = 'rgba(251, 113, 133, 0.16)';
+        ctx.beginPath();
+        ctx.arc(centerX, arcCY, rPx, Math.PI * 1.15, Math.PI * 1.85);
+        ctx.fill();
+      }
+
+      // Draw car at start of U-turn (facing right = +90 deg, wheels turned full left)
+      drawTopDownCar(
+        ctx, centerX, startY, Math.PI / 2,
+        build.car.wheelbase_m * pxPerM,
+        build.car.track_width_m * pxPerM,
+        -(build.car.steer_ang0_deg * Math.PI) / 180,
+        col, build.car.drive_bias
+      );
+
+      // Radius arrow
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = 0.6;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(centerX, arcCY);
+      ctx.lineTo(centerX + rPx, arcCY);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      // Summary box above arc
+      ctx.fillStyle = '#090e1a';
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.2;
+      const bx = centerX - 115, by = 10, bw = 230, bh = 54;
+      ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 7); ctx.fill(); ctx.stroke();
+
+      ctx.fillStyle = col;
+      ctx.font = '700 12px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`${labelPrefix}: ${build.car.name}`, bx + 10, by + 17);
+
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '11px ui-monospace, monospace';
+      ctx.fillText(`Turn Radius: ${rM.toFixed(1)} m (U-turn ${(rM * 2).toFixed(1)} m)`, bx + 10, by + 33);
+
+      ctx.fillStyle = jumpsCurb ? '#fb7185' : '#34d399';
+      ctx.font = '600 10.5px system-ui, sans-serif';
+      ctx.fillText(jumpsCurb ? `⚠ Jumps curb by ${(rM * 2 - 10).toFixed(1)} m · Steer ${build.car.steer_ang0_deg.toFixed(0)}°` : `✓ Tight turn · Steer lock ${build.car.steer_ang0_deg.toFixed(0)}°`, bx + 10, by + 48);
+    };
+
+    drawUTurn(a, Math.round(w * 0.30), COLOR_A, 'CAR A');
+    drawUTurn(b, Math.round(w * 0.72), COLOR_B, 'CAR B');
+
+    // Bottom legend for powered wheels
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Pink wheels = Powered drive wheels (actual physics DriveBias) · Grey wheels = Unpowered · Turning radius is fixed by wheelbase + steering angle', w / 2, h - 10);
+  } else {
+    // --- MODE 2: HIGH-SPEED CORNERING & SPIN-OUT BALANCE SIMULATOR ---
+    const halfW = Math.round(w / 2);
+    const speed = state.steerSpeedKmh;
+    const onGas = state.steerThrottle;
+
+    const drawHalf = (build, xOff, pw, col, tag) => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(xOff, 0, pw, h);
+      ctx.clip();
+
+      if (xOff > 0) {
+        ctx.strokeStyle = COLOR_AXIS;
+        ctx.beginPath(); ctx.moveTo(xOff, 0); ctx.lineTo(xOff, h); ctx.stroke();
+      }
+
+      // Compute effective Front & Rear cornering grip under current speed + throttle (Pacejka friction circle)
+      const speedFrac = Math.min(1, speed / Math.max(build.maxSpeedKmh, 1));
+      const gasDrain = onGas ? 0.24 * Math.max(0.45, 1 - speedFrac * 0.35) : 0;
+      const frontDrain = gasDrain * build.car.drive_bias;
+      const rearDrain = gasDrain * (1 - build.car.drive_bias);
+
+      const frontEff = build.fwPeakGrip * Math.sqrt(Math.max(0.25, 1 - frontDrain * frontDrain * 4.5));
+      const rearEff = build.bwPeakGrip * Math.sqrt(Math.max(0.25, 1 - rearDrain * rearDrain * 4.5));
+      const margin = rearEff - frontEff; // Negative = Rear breaks loose first = Oversteer / Spin-Out!
+
+      // Speed demand factor
+      const cornerDemand = 1.05 + (speed / 100) * (speed / 100) * 1.45;
+      const rearOverloaded = cornerDemand > rearEff;
+      const spinSeverity = margin < 0 ? Math.min(1, (-margin / 0.16) * (0.45 + speedFrac * 0.85)) : 0;
+
+      // Status verdict
+      let statusTxt = 'PLANTED & STABLE';
+      let statusCol = '#34d399';
+      if (margin < -0.05 || (margin < 0 && rearOverloaded && speed >= 75)) {
+        statusTxt = 'HIGH-SPEED SPIN-OUT RISK!';
+        statusCol = '#fb7185';
+      } else if (margin < 0) {
+        statusTxt = 'MILD OVERSTEER (TAIL LOOSE)';
+        statusCol = '#fbbf24';
+      }
+
+      // Curved road sweeper backdrop
+      const roadCX = xOff + pw * 0.34;
+      const roadCY = h * 0.56;
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 68;
+      ctx.beginPath();
+      ctx.arc(roadCX + 135, roadCY + 45, 175, Math.PI * 0.92, Math.PI * 1.38);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([8, 8]);
+      ctx.beginPath();
+      ctx.arc(roadCX + 135, roadCY + 45, 175, Math.PI * 0.92, Math.PI * 1.38);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Draw car entering right sweeper — rotate tail out proportionally to spinSeverity!
+      const carX = xOff + pw * 0.30;
+      const carY = h * 0.56;
+      const baseHeading = 0.25;
+      const yawSlip = spinSeverity * 0.52; // Tail kicks left while nose points right!
+      const steerRad = 0.22;
+
+      // Skid marks if spinning out!
+      if (spinSeverity > 0.18) {
+        ctx.strokeStyle = 'rgba(251, 113, 133, 0.55)';
+        ctx.lineWidth = 4;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(carX - 18, carY + 34);
+        ctx.quadraticCurveTo(carX - 36, carY + 62, carX - 22, carY + 92);
+        ctx.moveTo(carX + 6, carY + 28);
+        ctx.quadraticCurveTo(carX - 12, carY + 58, carX + 2, carY + 88);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      drawTopDownCar(ctx, carX, carY, baseHeading + yawSlip, 54, 28, steerRad, col, build.car.drive_bias);
+
+      // Force arrows on Front vs Rear axle
+      const drawArrow = (ax, ay, dx, dy, acol, lbl) => {
+        ctx.strokeStyle = acol;
+        ctx.fillStyle = acol;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + dx, ay + dy); ctx.stroke();
+        ctx.beginPath(); ctx.arc(ax + dx, ay + dy, 3.2, 0, Math.PI * 2); ctx.fill();
+        ctx.font = '600 10px system-ui, sans-serif';
+        ctx.textAlign = dx >= 0 ? 'left' : 'right';
+        ctx.fillText(lbl, ax + dx + (dx >= 0 ? 5 : -5), ay + dy + 3);
+      };
+      drawArrow(carX + 12, carY - 26, 26, -4, '#38bdf8', 'Front Bite');
+      if (spinSeverity > 0.15) {
+        drawArrow(carX - 16, carY + 26, -30 - spinSeverity * 24, 10, '#fb7185', 'Tail Slides Out!');
+      } else {
+        drawArrow(carX - 10, carY + 26, 24, 4, '#34d399', 'Rear Holds');
+      }
+
+      // Header & Verdict badge
+      ctx.fillStyle = col;
+      ctx.font = '700 13px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`${tag}: ${build.car.name}`, xOff + 14, 22);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '11px ui-monospace, monospace';
+      const driveTxt = `${Math.round(build.car.drive_bias * 100)}% Front / ${Math.round((1 - build.car.drive_bias) * 100)}% Rear Power`;
+      ctx.fillText(driveTxt, xOff + 14, 38);
+
+      // Right-side telemetry bars inside each half
+      const bx = xOff + pw * 0.54;
+      const bw = Math.max(100, pw * 0.41);
+
+      // Verdict pill
+      ctx.fillStyle = statusCol === '#34d399' ? 'rgba(52,211,153,0.16)' : statusCol === '#fbbf24' ? 'rgba(251,191,36,0.16)' : 'rgba(251,113,133,0.18)';
+      ctx.strokeStyle = statusCol;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.roundRect(bx, 56, bw, 28, 6); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = statusCol;
+      ctx.font = '700 11px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(statusTxt, bx + bw / 2, 74);
+
+      const drawMeter = (y, title, val, maxM, mcol, sub) => {
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '600 11px system-ui, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(title, bx, y);
+        ctx.font = '700 11px ui-monospace, monospace';
+        ctx.textAlign = 'right';
+        ctx.fillStyle = mcol;
+        ctx.fillText(val.toFixed(2), bx + bw, y);
+
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(bx, y + 6, bw, 9);
+        ctx.fillStyle = mcol;
+        ctx.fillRect(bx, y + 6, bw * Math.min(1, val / maxM), 9);
+
+        ctx.fillStyle = '#64748b';
+        ctx.font = '10px system-ui, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(sub, bx, y + 27);
+      };
+
+      drawMeter(112, 'Front Tire Grip (Turn-In)', frontEff, 3.1, '#38bdf8', onGas && frontDrain > 0.01 ? 'Gas uses some front grip' : 'Full front steering bite');
+      drawMeter(166, 'Rear Tire Grip (Tail Stability)', rearEff, 3.1, margin >= 0 ? '#34d399' : '#fb7185', onGas && rearDrain > 0.01 ? `Gas steals ${(rearDrain * 100).toFixed(0)}% rear budget` : 'Coasting = max rear hold');
+
+      // Balance readout
+      ctx.fillStyle = '#111827';
+      ctx.strokeStyle = '#263348';
+      ctx.beginPath(); ctx.roundRect(bx, 218, bw, 92, 7); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '600 10.5px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('REAR − FRONT GRIP MARGIN', bx + 10, 236);
+      ctx.fillStyle = statusCol;
+      ctx.font = '700 16px ui-monospace, monospace';
+      ctx.fillText(`${margin >= 0 ? '+' : ''}${margin.toFixed(3)}`, bx + 10, 258);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '10.5px system-ui, sans-serif';
+      const [tip1, tip2] = margin >= 0
+        ? ['Rear grips stronger than Front:', 'tail stays planted in fast turns!']
+        : (state[tag === 'CAR A' ? 'carA' : 'carB'].steer < 2
+          ? ['Equip Reinforced Steering Rack', 'to flip Rear > Front grip!']
+          : ['Lift off Gas (W) before turning', 'so rear tires keep lateral grip!']);
+      ctx.fillText(tip1, bx + 10, 279);
+      ctx.fillText(tip2, bx + 10, 294);
+
+      ctx.restore();
+    };
+
+    drawHalf(a, 0, halfW, COLOR_A, 'CAR A');
+    drawHalf(b, halfW, w - halfW, COLOR_B, 'CAR B');
+  }
 }
 
 function drawCarAccelCanvas(a, b) {
@@ -1074,14 +2002,10 @@ function drawCarAccelCanvas(a, b) {
   const mapX = t => pad.l + (Math.min(t, maxT) / maxT) * pw;
   const mapY = kmh => pad.t + ph * (1 - kmh / maxKmh);
 
-  // 80 km/h reference line
   const y80 = mapY(80);
   ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
   ctx.setLineDash([3, 3]);
-  ctx.beginPath();
-  ctx.moveTo(pad.l, y80);
-  ctx.lineTo(pad.l + pw, y80);
-  ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(pad.l, y80); ctx.lineTo(pad.l + pw, y80); ctx.stroke();
   ctx.setLineDash([]);
   ctx.fillStyle = '#94a3b8';
   ctx.font = '10px ui-monospace, monospace';
@@ -1114,6 +2038,27 @@ function drawCarAccelCanvas(a, b) {
     { color: COLOR_A, label: `${a.car.name} (${a.maxSpeedKmh.toFixed(0)} km/h)` },
     { color: COLOR_B, label: `${b.car.name} (${b.maxSpeedKmh.toFixed(0)} km/h)` }
   ]);
+
+  const hv = state.hover.carAccel;
+  if (hv && hv.mx >= pad.l && hv.mx <= pad.l + pw && hv.my >= pad.t && hv.my <= pad.t + ph) {
+    const ht = ((hv.mx - pad.l) / pw) * maxT;
+    const vA = sampleTraceY(a.sim.trace, ht, 't', 'kmh');
+    const vB = sampleTraceY(b.sim.trace, ht, 't', 'kmh');
+    const sA = sampleTraceY(a.stockSim.trace, ht, 't', 'kmh');
+    const sB = sampleTraceY(b.stockSim.trace, ht, 't', 'kmh');
+    const hx = mapX(ht);
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.5)';
+    ctx.beginPath(); ctx.moveTo(hx, pad.t); ctx.lineTo(hx, pad.t + ph); ctx.stroke();
+    ctx.fillStyle = COLOR_A; ctx.beginPath(); ctx.arc(hx, mapY(vA), 4.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = COLOR_B; ctx.beginPath(); ctx.arc(hx, mapY(vB), 4.5, 0, Math.PI * 2); ctx.fill();
+    showTooltip('tt-car-accel', hv.mx, hv.my, w, h, `
+      <div class="tt-hdr">t = ${ht.toFixed(2)} s</div>
+      <div class="tt-row"><span class="tt-a">${a.car.name}</span><span>${vA.toFixed(1)} km/h (stk ${sA.toFixed(0)})</span></div>
+      <div class="tt-row"><span class="tt-b">${b.car.name}</span><span>${vB.toFixed(1)} km/h (stk ${sB.toFixed(0)})</span></div>
+    `);
+  } else {
+    hideTooltip('tt-car-accel');
+  }
 }
 
 function drawCarGripCanvas(a, b) {
@@ -1129,34 +2074,26 @@ function drawCarGripCanvas(a, b) {
 
   const xTicks = [0, 5, 10, 15, 20, 25, 30].map(v => ({ val: v, frac: v / maxDeg }));
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map(f => ({ val: maxGrip * f, frac: f }));
-  drawGrid(ctx, pad, pw, ph, xTicks, yTicks, v => `${v}°`, v => v.toFixed(1), 'Tire Slip Angle (degrees)', 'Effective Lateral Grip Factor');
+  drawGrid(ctx, pad, pw, ph, xTicks, yTicks, v => `${v}°`, v => v.toFixed(1), 'Tire Slip Angle (degrees)', 'Effective Rear Lateral Grip');
 
   const mapX = d => pad.l + (Math.min(d, maxDeg) / maxDeg) * pw;
   const mapY = g => pad.t + ph * (1 - g / maxGrip);
 
-  // Shade gentle cornering "zero-slip cap" zone (~1.45 grip)
   const capY = mapY(1.45);
   ctx.fillStyle = 'rgba(52, 211, 153, 0.06)';
   ctx.fillRect(pad.l, capY, pw, pad.t + ph - capY);
   ctx.strokeStyle = 'rgba(52, 211, 153, 0.55)';
   ctx.setLineDash([4, 4]);
-  ctx.beginPath();
-  ctx.moveTo(pad.l, capY);
-  ctx.lineTo(pad.l + pw, capY);
-  ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(pad.l, capY); ctx.lineTo(pad.l + pw, capY); ctx.stroke();
   ctx.setLineDash([]);
   ctx.fillStyle = '#34d399';
   ctx.font = '10.5px system-ui, sans-serif';
   ctx.textAlign = 'right';
   ctx.fillText('Typical cruise corner demand (above this = zero-slip clamp)', pad.l + pw - 6, capY - 6);
 
-  // 5° bite reference line
   const x5 = mapX(5);
   ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
-  ctx.beginPath();
-  ctx.moveTo(x5, pad.t);
-  ctx.lineTo(x5, pad.t + ph);
-  ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x5, pad.t); ctx.lineTo(x5, pad.t + ph); ctx.stroke();
   ctx.fillStyle = '#94a3b8';
   ctx.font = '10px ui-monospace, monospace';
   ctx.textAlign = 'left';
@@ -1188,6 +2125,25 @@ function drawCarGripCanvas(a, b) {
     { color: COLOR_A, label: `${a.car.name} Rear (${a.bwLat.toFixed(2)})` },
     { color: COLOR_B, label: `${b.car.name} Rear (${b.bwLat.toFixed(2)})` }
   ]);
+
+  const hv = state.hover.carGrip;
+  if (hv && hv.mx >= pad.l && hv.mx <= pad.l + pw && hv.my >= pad.t && hv.my <= pad.t + ph) {
+    const deg = ((hv.mx - pad.l) / pw) * maxDeg;
+    const gA = sampleCurveY(a.car.bw_lat_curve, deg) * a.bwLat;
+    const gB = sampleCurveY(b.car.bw_lat_curve, deg) * b.bwLat;
+    const hx = mapX(deg);
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.5)';
+    ctx.beginPath(); ctx.moveTo(hx, pad.t); ctx.lineTo(hx, pad.t + ph); ctx.stroke();
+    ctx.fillStyle = COLOR_A; ctx.beginPath(); ctx.arc(hx, mapY(gA), 4.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = COLOR_B; ctx.beginPath(); ctx.arc(hx, mapY(gB), 4.5, 0, Math.PI * 2); ctx.fill();
+    showTooltip('tt-car-grip', hv.mx, hv.my, w, h, `
+      <div class="tt-hdr">Slip Angle: ${deg.toFixed(1)}°</div>
+      <div class="tt-row"><span class="tt-a">${a.car.name} Rear</span><span>${gA.toFixed(2)} grip</span></div>
+      <div class="tt-row"><span class="tt-b">${b.car.name} Rear</span><span>${gB.toFixed(2)} grip</span></div>
+    `);
+  } else {
+    hideTooltip('tt-car-grip');
+  }
 }
 
 function renderCarsTable() {

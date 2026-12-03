@@ -118,6 +118,19 @@
 
       <div class="card">
         <div class="card-head">
+          <div>
+            <h3>What Does <span id="vis-dist-title" class="mono">25 m</span> Look Like In-Game? (True Scale + Live Spread)</h3>
+            <p class="hint">True-to-scale 1.8 m player &amp; 5.1 m SUV silhouette with both weapons' real ADS spread circles overlaid on target — drag the distance slider above to test engagement ranges.</p>
+          </div>
+          <span class="tag tag-cyan" id="vis-dist-context">Across a 2-lane street</span>
+        </div>
+        <div class="canvas-box">
+          <canvas id="canvas-distance-vis" height="270"></canvas>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
           <h3>Head-to-Head Breakdown</h3>
           <span class="muted" id="cmp-context-badge"></span>
         </div>
@@ -129,11 +142,12 @@
           <div class="card-head">
             <div>
               <h3>30-Shot Recoil Pattern Overlay</h3>
-              <p class="hint">Deterministic cumulative climb &amp; horizontal drift (degrees). Dots mark shots 10, 20, 30.</p>
+              <p class="hint">Hover any shot for exact degrees. Dots mark shots 10, 20, 30.</p>
             </div>
           </div>
           <div class="canvas-box">
             <canvas id="canvas-recoil" height="360"></canvas>
+            <div class="chart-tooltip" id="tt-recoil"></div>
           </div>
         </div>
 
@@ -141,15 +155,22 @@
           <div class="card-head">
             <div>
               <h3>Range Performance Curve</h3>
-              <p class="hint">Exact piecewise-linear falloff &amp; armor-aware TTK. Dashed line = selected distance.</p>
+              <p class="hint">Hover for exact values · Click chart to jump Distance slider.</p>
             </div>
-            <div class="segmented segmented-sm" id="falloff-mode">
-              <button type="button" data-mode="ttk" class="active">TTK (ms)</button>
-              <button type="button" data-mode="dmg">Damage</button>
+            <div class="head-controls">
+              <div class="segmented segmented-sm" id="falloff-zoom">
+                <button type="button" data-zoom="60" class="active">0–60 m</button>
+                <button type="button" data-zoom="160">0–160 m</button>
+              </div>
+              <div class="segmented segmented-sm" id="falloff-mode">
+                <button type="button" data-mode="ttk" class="active">TTK (ms)</button>
+                <button type="button" data-mode="dmg">Damage</button>
+              </div>
             </div>
           </div>
           <div class="canvas-box">
             <canvas id="canvas-falloff" height="360"></canvas>
+            <div class="chart-tooltip" id="tt-falloff"></div>
           </div>
         </div>
       </div>
@@ -158,11 +179,12 @@
         <div class="card-head">
           <div>
             <h3 id="spread-title">ADS Spread Bloom (Exact 20 Hz Simulation)</h3>
-            <p class="hint" id="spread-subtitle">Spread radius (±cm) at the selected distance during continuous full-auto/max-RPM ADS fire. Zero movement penalty while ADS.</p>
+            <p class="hint" id="spread-subtitle">Hover over time for exact ±cm spread radius at the selected distance. Zero movement penalty while ADS.</p>
           </div>
         </div>
         <div class="canvas-box">
           <canvas id="canvas-spread" height="290"></canvas>
+          <div class="chart-tooltip" id="tt-spread"></div>
         </div>
       </div>
     </section>
@@ -196,6 +218,47 @@
       <div class="card">
         <div class="card-head">
           <div>
+            <h3>Visual Steering, Street Turning Circle &amp; High-Speed Spin-Out Simulator</h3>
+            <p class="hint">Top-down Looty Bay street scale (10 m 2-lane road). Switch between tight low-speed U-turns and high-speed cornering stability — toggle <strong>Steering Rack</strong> above to watch tail spin-out risk flip to planted!</p>
+          </div>
+          <div class="head-controls">
+            <div class="segmented segmented-sm" id="steer-vis-mode">
+              <button type="button" data-smode="uturn" class="active">Street U-Turn</button>
+              <button type="button" data-smode="highspeed">High-Speed Spin-Out</button>
+            </div>
+          </div>
+        </div>
+        <div class="steer-controls" id="steer-hs-controls" style="display:none;">
+          <div class="slider-group" style="flex:1;min-width:200px;">
+            <div class="slider-head">
+              <label for="steer-speed">Cornering Speed</label>
+              <strong id="steer-speed-val" class="mono">85 km/h</strong>
+            </div>
+            <input type="range" id="steer-speed" min="30" max="125" step="5" value="85" />
+          </div>
+          <label class="toggle-check">
+            <input type="checkbox" id="steer-throttle" checked />
+            <span>Holding Gas (W) while turning</span>
+          </label>
+        </div>
+        <div class="canvas-box">
+          <canvas id="canvas-car-steer" height="340"></canvas>
+        </div>
+        <div class="mini-explainer-grid">
+          <div class="mini-explainer">
+            <strong>What does <code>Front / Rear</code> Grip mean?</strong>
+            <p><strong>Front Tires</strong> = how sharply the nose bites into a turn. <strong>Rear Tires</strong> = tail stability that keeps the back end from whipping out into a spin. Stock cars have <em>less</em> peak rear grip than front grip, which is why they snap-oversteer at high speed—<strong>Steering Rack</strong> adds 2×–4× more grip to the Rear to stop spin-outs!</p>
+          </div>
+          <div class="mini-explainer">
+            <strong>What do FWD / RWD / AWD actually do?</strong>
+            <p>Tires share one grip budget between accelerating and turning. <strong>FWD</strong> (front pulls) loses steering grip on gas → safe wide push (understeer). <strong>RWD</strong> (rear pushes, e.g. Wild &amp; Police Interceptor) loses <em>tail</em> grip on gas → violent spin-outs! <strong>AWD</strong> splits power across all 4 tires for the most stable fast turns.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
             <h3>Live Performance &amp; Chassis Comparison</h3>
             <p class="hint">Top section updates live with equipped augmentations. Bottom section shows <strong>fixed chassis limits</strong> that no upgrade can change.</p>
           </div>
@@ -208,11 +271,12 @@
           <div class="card-head">
             <div>
               <h3>0 → Top Speed Acceleration (60 Hz Gearbox Sim)</h3>
-              <p class="hint">Solid = current build · Dashed = stock baseline. Flat plateaus mark real gearshift pauses.</p>
+              <p class="hint">Hover for exact speed &amp; gear. Solid = current build · Dashed = stock baseline.</p>
             </div>
           </div>
           <div class="canvas-box">
             <canvas id="canvas-car-accel" height="330"></canvas>
+            <div class="chart-tooltip" id="tt-car-accel"></div>
           </div>
         </div>
 
@@ -220,11 +284,12 @@
           <div class="card-head">
             <div>
               <h3>Tire Slip-Angle Grip &amp; Handling Cap Threshold</h3>
-              <p class="hint">Effective lateral grip = Curve(slip°) × LatStiffness. Once grip exceeds the zero-slip clamp for a given corner speed, extra stiffness stops adding bite.</p>
+              <p class="hint">Hover slip angle (°) for exact grip. Above the green dashed line, gentle turns hit the zero-slip cap.</p>
             </div>
           </div>
           <div class="canvas-box">
             <canvas id="canvas-car-grip" height="330"></canvas>
+            <div class="chart-tooltip" id="tt-car-grip"></div>
           </div>
         </div>
       </div>
@@ -309,6 +374,18 @@
           <span class="tag tag-amber">Vehicles · Handling Cap</span>
           <h3>The Pacejka Friction Circle &amp; Zero-Slip Cap</h3>
           <p>Tires compute lateral cornering force as <code>Curve(slip°) × Load × LatStiffness</code>, clamped by both the <strong>friction circle</strong> (shared with throttle/braking) and <strong>MaxPossibleLateralForce</strong> (the exact force that cancels lateral slip in one 60 Hz tick). Once a car is already below the slip threshold for a corner, extra <code>LatStiffness</code> does nothing—only high-speed limit turns and throttle-on cornering benefit. Steering Rack also never fixes wheelbase turning circle, steering speed, or 5° tire turn-in bite.</p>
+        </article>
+
+        <article class="card mech-card">
+          <span class="tag tag-amber">Vehicles · Why Cars Spin Out</span>
+          <h3>Why Police Cars &amp; Stock Cars Spin Out at High Speed</h3>
+          <p>On every Tier 1–3 stock car (and Police Cruisers), the rear tire curve peaks at only <code>0.92–0.95</code> vs <code>1.00</code> in front—so <strong>peak Rear grip is lower than peak Front grip</strong>! At 100+ km/h, tapping steer makes the front bite before the rear, snapping the tail around. The <strong>Police Interceptor</strong> (<code>115 km/h</code>, 100% RWD, half normal slip tolerance) is the worst offender. Equipping a <strong>Reinforced Steering Rack</strong> adds 2×–4.5× more grip to the Rear than the Front, flipping <code>Rear &gt; Front</code> and curing high-speed spin-outs!</p>
+        </article>
+
+        <article class="card mech-card">
+          <span class="tag tag-amber">Vehicles · Drivetrain Guide</span>
+          <h3>FWD vs. RWD vs. AWD Explained Simply</h3>
+          <p>Every tire has one shared grip circle for gas + turning. <strong>FWD</strong> (Spark, Tensa): front tires steer &amp; pull, so flooring gas mid-turn causes safe wide pushing (understeer). <strong>RWD</strong> (Wild, Police Interceptor): rear tires push 100% of power, so gas mid-turn steals tail grip and causes spin-outs—lift off W before turning! <strong>AWD</strong> (Titan, Royal E <code>37/63</code>, Royal J, Soltempra): splits power across all 4 wheels for balanced traction.</p>
         </article>
 
         <article class="card mech-card">
