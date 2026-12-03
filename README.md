@@ -48,6 +48,7 @@ All numbers live in three clean JSON files:
 
 Pull requests for future game updates are welcome!
 
-## License
+## License & Fan-Site Notice
 
-MIT — see [LICENSE](./LICENSE).
+Code and UI are licensed under the MIT License — see [LICENSE](./LICENSE).
+All ROB RUN weapon/vehicle names and 2D UI thumbnail icons in `img/` are the property of the ROB RUN developers and are included strictly for non-commercial community reference and identification. If the rights holders request removal of any visual assets, they will be removed promptly.

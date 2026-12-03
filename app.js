@@ -1,11 +1,19 @@
 // ROB RUN Hidden Stats DB (v0.7.0) — Zero-dependency vanilla ES module
-import { getWeaponIconSVG } from './icons.js';
 
 const COLOR_A = '#22d3ee';
 const COLOR_B = '#f59e0b';
 const COLOR_GRID = '#1e293b';
 const COLOR_AXIS = '#475569';
 const COLOR_TEXT = '#cbd5e1';
+
+function getWeaponImg(w, cls = 'wep-thumb') {
+  const slug = w.id.replace(/_m_\d+$/, '');
+  return `<img class="${cls}" src="./img/weapons/${slug}.webp" alt="${w.base}" />`;
+}
+
+function getCarImg(c, cls = 'car-thumb') {
+  return `<img class="${cls}" src="./img/cars/${c.id}.webp" alt="${c.name}" />`;
+}
 
 const state = {
   weapons: [],
@@ -300,7 +308,7 @@ function renderWeaponsTab() {
       <tr data-wep-id="${w.id}">
         <td>
           <div class="wep-cell">
-            ${getWeaponIconSVG(w.base)}
+            ${getWeaponImg(w, 'wep-thumb')}
             <div>
               <div class="wep-name">${w.name}</div>
               <div class="sub-val">${w.auto ? 'Auto' : 'Semi'} · ${w.mag} rd</div>
@@ -455,7 +463,7 @@ function renderCompareTab() {
       <div class="summary-card ${side === 'b' ? 'side-b' : ''}">
         <div class="summary-head">
           <div class="summary-wep-title">
-            ${getWeaponIconSVG(w.base, 'wep-icon-lg')}
+            ${getWeaponImg(w, 'wep-thumb-lg')}
             <h3>${w.name}</h3>
           </div>
           <span class="class-badge">${w.class} · ${Math.round(w.rpm)} RPM · ${w.mag} rd</span>
@@ -1475,6 +1483,14 @@ function renderCarBuilder(elId, sideKey, badgeText) {
       <button type="button" class="btn btn-sm btn-ghost" data-act="max">Max</button>
       <button type="button" class="btn btn-sm btn-ghost" data-act="stock">Stock</button>
     </div>
+    <div class="car-builder-preview">
+      ${getCarImg(c, 'car-thumb-lg')}
+      <div class="car-preview-meta">
+        <strong>${c.name}</strong>
+        <span>${c.tier} · ${Math.round(c.drive_bias * 100)}% Front / ${Math.round((1 - c.drive_bias) * 100)}% Rear (${c.drive_label})</span><br/>
+        <span>Base Storage: ${c.storage_lines_base * 6} cells · Cargo: ${c.cargo_slots_base} · Turn Radius: ${c.turn_radius0_m.toFixed(1)} m</span>
+      </div>
+    </div>
     <div class="aug-grid">
       <div class="aug-slot">
         <label><span>ECU (Top Speed)</span></label>
@@ -2104,7 +2120,12 @@ function renderCarsTable() {
     return `
       <tr data-car-id="${c.id}">
         <td><span class="class-badge">${c.tier}</span></td>
-        <td class="wep-name">${c.name}</td>
+        <td>
+          <div class="wep-cell">
+            ${getCarImg(c, 'car-thumb')}
+            <span class="wep-name">${c.name}</span>
+          </div>
+        </td>
         <td>${driveSub}</td>
         <td class="num">${c.max_speed_kmh.toFixed(1)} → <strong>${c.max_speed_full_kmh.toFixed(1)}</strong></td>
         <td class="num">${t80s} → <strong>${t80m}</strong></td>
@@ -2137,8 +2158,9 @@ init().catch(err => {
   console.error(err);
   document.querySelector('.main-content').innerHTML = `
     <div class="card">
-      <h3>Failed to load JSON data</h3>
-      <p class="muted">If you opened <code>index.html</code> directly via <code>file://</code>, browsers block <code>fetch()</code> requests. Serve this folder locally with <code>python -m http.server 8000</code> or deploy directly to GitHub Pages.</p>
+      <h3>Could not initialize ROB RUN Stats DB</h3>
+      <p class="muted"><strong>Details:</strong> <code>${String(err?.message || err)}</code></p>
+      <p class="muted">If you were viewing a temporary <code>127.0.0.1</code> preview tab or opened <code>index.html</code> via <code>file://</code>, open the live site at <a href="https://gaetarra.github.io/robrun-stats/" style="color:#22d3ee">gaetarra.github.io/robrun-stats</a> (or hard-refresh with <code>Ctrl+Shift+R</code>).</p>
     </div>
   `;
 });
