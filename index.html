@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ROB RUN — Hidden Stats &amp; Mechanics DB (v0.7.0)</title>
   <meta name="description" content="Open-source database of hidden weapon stats, recoil patterns, 20Hz spread, armor TTK, vehicle physics, and driving augmentation bonuses for ROB RUN." />
-  <link rel="stylesheet" href="./styles.css?v=7" />
+  <link rel="stylesheet" href="./styles.css?v=10" />
 </head>
 <body>
   <header class="topbar">
@@ -128,15 +128,32 @@
         <div class="card-head">
           <div>
             <h3>Target Spread Cone &amp; Full-Mag Dispersion @ <span id="vis-dist-title" class="mono">25 m</span></h3>
-            <p class="hint">True centimeter scale on a 1.8 m silhouette (46 cm torso · 22 cm head). Solid ring = 1st-shot spread · Dashed ring = max spread reached across the weapon's magazine (exact 20 Hz sim) · Dots = simulated magazine shots.</p>
+            <p class="hint" id="spread-target-hint">True centimeter scale on real ROB RUN player models with exact shared server hitboxes (29 cm Head · 52 cm Body · 44 cm Legs). Toggle In-Game FOV to preview true perceived size &amp; weapon zoom.</p>
           </div>
           <div class="head-controls">
+            <div class="segmented segmented-sm" id="spread-view">
+              <button type="button" data-view="zoom" class="active">Target Zoom</button>
+              <button type="button" data-view="fov">In-Game FOV</button>
+            </div>
+            <div class="segmented segmented-sm" id="spread-model">
+              <button type="button" data-model="man" class="active">Man</button>
+              <button type="button" data-model="woman">Woman</button>
+            </div>
+            <div class="segmented segmented-sm" id="spread-pose">
+              <button type="button" data-pose="default" class="active">Default</button>
+              <button type="button" data-pose="rifle">Rifle</button>
+              <button type="button" data-pose="ads">Rifle ADS</button>
+            </div>
             <div class="segmented segmented-sm" id="spread-stance">
               <button type="button" data-stance="ads" class="active">ADS</button>
               <button type="button" data-stance="hip_stand">Hip (Still)</button>
               <button type="button" data-stance="hip_move">Hip (Moving)</button>
             </div>
-            <button type="button" class="btn btn-sm btn-accent" id="spread-reroll-btn">↻ Re-Roll Mag Shots</button>
+            <label class="toggle-check toggle-check-sm" title="Overlay ROB RUN's exact 3-shape server bullet hitbox (29 cm head sphere, 52 cm torso capsule, 44 cm legs capsule — shared by both Man & Woman)">
+              <input type="checkbox" id="spread-show-hitbox" checked />
+              <span>Server Hitbox</span>
+            </label>
+            <button type="button" class="btn btn-sm btn-accent" id="spread-reroll-btn">↻ Re-Roll</button>
           </div>
         </div>
         <div class="canvas-box">
@@ -421,6 +438,6 @@
     </div>
   </footer>
 
-  <script type="module" src="./app.js?v=7"></script>
+  <script type="module" src="./app.js?v=10"></script>
 </body>
 </html>

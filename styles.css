@@ -334,6 +334,7 @@ input[type="search"]:focus, select:focus {
 }
 
 .toggle-check input { accent-color: var(--cyan); }
+.toggle-check-sm { padding: 4px 9px; font-size: 12px; gap: 5px; }
 
 /* Buttons & Segmented Controls */
 .btn {
