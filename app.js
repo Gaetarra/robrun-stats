@@ -37,6 +37,8 @@ const state = {
   cmpReloadCancel: false,
   falloffMode: 'ttk',
   falloffZoom: 60,
+  recoilMode: 'time',
+  spreadChartMode: 'shots',
   spreadStance: 'ads',
   spreadSeed: 1,
 
@@ -233,8 +235,9 @@ function simulateSpread20Hz(w, maxSec = 2.0) {
   const maxMs = Math.round(maxSec * 1000);
 
   for (let tMs = 0; tMs <= maxMs; tMs += 50) {
-    pts.push({ t: tMs / 1000, s: cur });
-    if (fired < w.mag && tMs >= shotEndTs) {
+    const isShot = fired < w.mag && tMs >= shotEndTs;
+    pts.push({ t: tMs / 1000, s: cur, shotNum: isShot ? fired + 1 : null });
+    if (isShot) {
       peakSpread = Math.max(peakSpread, cur);
       const offset = fired > 0 ? Math.min(50, tMs - shotEndTs) : 0;
       shotEndTs = tMs + w.shot_cd_ms - offset;
@@ -463,6 +466,22 @@ function setupCompareTab() {
     if (!btn) return;
     state.falloffZoom = Number(btn.dataset.zoom);
     document.querySelectorAll('#falloff-zoom button').forEach(b => b.classList.toggle('active', b === btn));
+    renderCompareCanvases();
+  });
+
+  document.getElementById('recoil-mode').addEventListener('click', e => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    state.recoilMode = btn.dataset.rmode;
+    document.querySelectorAll('#recoil-mode button').forEach(b => b.classList.toggle('active', b === btn));
+    renderCompareCanvases();
+  });
+
+  document.getElementById('spread-chart-mode').addEventListener('click', e => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    state.spreadChartMode = btn.dataset.scmode;
+    document.querySelectorAll('#spread-chart-mode button').forEach(b => b.classList.toggle('active', b === btn));
     renderCompareCanvases();
   });
 
@@ -1035,13 +1054,14 @@ function drawTargetSpreadSimulator(a, b) {
 }
 
 function getRecoilTrace(w) {
-  const pts = [{ x: 0, y: 0 }];
+  const pts = [{ x: 0, y: 0, t: 0, shot: 0 }];
   const offs = w.recoil_offsets_deg;
   if (!offs || !offs.length) return pts;
   const count = Math.max(1, w.mag);
+  const cdSec = (w.shot_cd_ms || 0) / 1000;
   for (let i = 0; i < count; i++) {
     const [dx, dy] = offs[i % offs.length];
-    pts.push({ x: pts[i].x + dx, y: pts[i].y + dy });
+    pts.push({ x: pts[i].x + dx, y: pts[i].y + dy, t: i * cdSec, shot: i + 1 });
   }
   return pts;
 }
@@ -1056,6 +1076,17 @@ function drawRecoilCanvas(a, b) {
 
   const trA = getRecoilTrace(a);
   const trB = getRecoilTrace(b);
+  const aMagSec = trA[trA.length - 1].t;
+  const bMagSec = trB[trB.length - 1].t;
+  const isTimeMode = state.recoilMode === 'time';
+
+  const subEl = document.getElementById('recoil-subtitle');
+  if (subEl) {
+    subEl.textContent = isTimeMode
+      ? 'Markers show matching elapsed time (plus shot # fired so far). Hover to compare both weapons at the same instant.'
+      : 'Markers show shot milestones with elapsed firing time. Hover any shot to compare cumulative degrees & timing.';
+  }
+
   const all = [...trA, ...trB];
   const maxAbsX = Math.max(2.0, ...all.map(p => Math.abs(p.x))) * 1.18;
   const maxY = Math.max(4.0, ...all.map(p => p.y)) * 1.12;
@@ -1066,6 +1097,7 @@ function drawRecoilCanvas(a, b) {
 
   const mapX = x => pad.l + ((x + maxAbsX) / (2 * maxAbsX)) * pw;
   const mapY = y => pad.t + ph * (1 - y / maxY);
+  const fmtSec = (sec) => sec >= 10 ? `${sec.toFixed(1)}s` : `${sec.toFixed(2)}s`;
 
   ctx.strokeStyle = '#64748b';
   ctx.setLineDash([4, 4]);
@@ -1075,7 +1107,43 @@ function drawRecoilCanvas(a, b) {
   ctx.stroke();
   ctx.setLineDash([]);
 
-  const drawTrace = (pts, col) => {
+  const maxMagSec = Math.max(aMagSec, bMagSec);
+  const timeStep = maxMagSec <= 1.2 ? 0.25 : maxMagSec <= 3.2 ? 0.5 : maxMagSec <= 6.5 ? 1.0 : maxMagSec <= 12.0 ? 2.0 : 4.0;
+
+  const getMilestones = (pts, wep) => {
+    const total = pts.length - 1;
+    const wMagSec = pts[total].t;
+    const map = new Map();
+    if (isTimeMode) {
+      const cdMs = Math.max(1, wep.shot_cd_ms);
+      const minGapEnd = timeStep * 0.35;
+      for (let t = timeStep; t < wMagSec - minGapEnd; t = Math.round((t + timeStep) * 1000) / 1000) {
+        const idx = Math.min(total, Math.floor((t * 1000 + 1e-6) / cdMs) + 1);
+        if (idx > 1 && idx < total && !map.has(idx)) {
+          const tLbl = timeStep < 0.5 ? t.toFixed(2) : t.toFixed(1);
+          map.set(idx, { idx, label: `${tLbl}s (#${idx})`, isLast: false });
+        }
+      }
+      map.set(total, { idx: total, label: `${fmtSec(wMagSec)} (#${total})`, isLast: true });
+    } else {
+      for (let i = 1; i <= total; i++) {
+        const isLast = i === total;
+        const major = isLast || (total > 60
+          ? (i === 10 || i === 25 || i === 50 || i === 100 || i === 150)
+          : (total > 12 && i % 10 === 0 && total - i >= 3));
+        if (major) {
+          map.set(i, { idx: i, label: `#${i} (${fmtSec(pts[i].t)})`, isLast });
+        }
+      }
+    }
+    return map;
+  };
+
+  const msA = getMilestones(trA, a);
+  const msB = getMilestones(trB, b);
+
+  // Draw trace paths and shot dots first so labels always sit cleanly on top
+  const drawTraceLine = (pts, col, msMap) => {
     const total = pts.length - 1;
     ctx.strokeStyle = col;
     ctx.lineWidth = 2.3;
@@ -1089,10 +1157,7 @@ function drawRecoilCanvas(a, b) {
 
     pts.forEach((p, i) => {
       if (i === 0) return;
-      const isLast = i === total;
-      const major = isLast || (total > 60
-        ? (i === 10 || i === 25 || i === 50 || i === 100 || i === 150)
-        : (total > 12 && i % 10 === 0 && total - i >= 3));
+      const major = msMap.has(i);
       const dotR = major ? 4.5 : (total > 60 ? 1.4 : 2.1);
       ctx.fillStyle = col;
       ctx.beginPath();
@@ -1102,39 +1167,97 @@ function drawRecoilCanvas(a, b) {
         ctx.strokeStyle = '#090e1a';
         ctx.lineWidth = 1.2;
         ctx.stroke();
-        ctx.fillStyle = '#f8fafc';
-        ctx.font = '10px ui-monospace, monospace';
-        ctx.textAlign = 'left';
-        ctx.fillText(`#${i}`, mapX(p.x) + 6, mapY(p.y) - 2);
       }
     });
   };
 
-  drawTrace(trA, COLOR_A);
-  drawTrace(trB, COLOR_B);
+  drawTraceLine(trA, COLOR_A, msA);
+  drawTraceLine(trB, COLOR_B, msB);
+
+  // Collision-aware, outward-pushed color-coded milestone labels
+  const placedRects = [];
+  const overlaps = (r) => placedRects.some(o => r.x0 < o.x1 + 3 && r.x1 + 3 > o.x0 && r.y0 < o.y1 + 2 && r.y1 + 2 > o.y0);
+  const nearestOtherX = (otherTr, yVal) => {
+    let best = otherTr[otherTr.length - 1], bestDy = Infinity;
+    for (let i = 1; i < otherTr.length; i++) {
+      const dy = Math.abs(otherTr[i].y - yVal);
+      if (dy < bestDy) { bestDy = dy; best = otherTr[i]; }
+    }
+    return best.x;
+  };
+
+  const drawMilestoneLabels = (pts, otherPts, msMap, txtCol) => {
+    const total = pts.length - 1;
+    const lastP = pts[total];
+    const lastPx = mapX(lastP.x), lastPy = mapY(lastP.y);
+    // Draw final empty-mag label first so it always wins space over a nearby intermediate tick
+    const items = [...msMap.values()].sort((u, v) => (v.isLast ? 1 : 0) - (u.isLast ? 1 : 0) || u.idx - v.idx);
+
+    ctx.font = '600 10px ui-monospace, monospace';
+    ctx.textBaseline = 'middle';
+    for (const item of items) {
+      const p = pts[item.idx];
+      const px = mapX(p.x), py = mapY(p.y);
+      if (!item.isLast && Math.hypot(px - lastPx, py - lastPy) < 16) continue;
+
+      const tw = ctx.measureText(item.label).width;
+      const th = 11;
+      const preferLeft = p.x < nearestOtherX(otherPts, p.y) - 0.04;
+      const sides = preferLeft ? ['left', 'right'] : ['right', 'left'];
+      let chosen = null;
+
+      for (const dy of [0, -10, 10]) {
+        for (const side of sides) {
+          const ly = Math.max(pad.t + 8, Math.min(pad.t + ph - 8, py + dy));
+          const x0 = side === 'right' ? px + 7 : px - 7 - tw;
+          const x1 = x0 + tw;
+          if (x0 < pad.l + 3 || x1 > pad.l + pw - 3) continue;
+          const rect = { x0, y0: ly - th / 2, x1, y1: ly + th / 2, side, lx: side === 'right' ? px + 7 : px - 7, ly };
+          if (!overlaps(rect)) { chosen = rect; break; }
+        }
+        if (chosen) break;
+      }
+      if (!chosen && item.isLast) {
+        const side = px + 7 + tw <= pad.l + pw - 3 ? 'right' : 'left';
+        const lx = side === 'right' ? px + 7 : px - 7;
+        const ly = Math.max(pad.t + 8, Math.min(pad.t + ph - 8, py));
+        chosen = { x0: side === 'right' ? lx : lx - tw, y0: ly - th / 2, x1: side === 'right' ? lx + tw : lx, y1: ly + th / 2, side, lx, ly };
+      }
+      if (!chosen) continue;
+
+      placedRects.push(chosen);
+      ctx.textAlign = chosen.side === 'right' ? 'left' : 'right';
+      ctx.strokeStyle = '#0c1322';
+      ctx.lineWidth = 3.2;
+      ctx.lineJoin = 'round';
+      ctx.strokeText(item.label, chosen.lx, chosen.ly);
+      ctx.fillStyle = txtCol;
+      ctx.fillText(item.label, chosen.lx, chosen.ly);
+    }
+  };
+
+  drawMilestoneLabels(trA, trB, msA, '#a5f3fc');
+  drawMilestoneLabels(trB, trA, msB, '#fde68a');
+
   drawLegend(ctx, pad.l, 16, [
-    { color: COLOR_A, label: `${a.name} (${a.mag} rd)` },
-    { color: COLOR_B, label: `${b.name} (${b.mag} rd)` }
+    { color: COLOR_A, label: `${a.name} (${a.mag}rd · ${fmtSec(aMagSec)})` },
+    { color: COLOR_B, label: `${b.name} (${b.mag}rd · ${fmtSec(bMagSec)})` }
   ]);
 
-  // Hover nearest shot
+  // Interactive hover: synced by elapsed time in 'time' mode, or by shot # in 'shot' mode
   const hv = state.hover.recoil;
   if (hv && hv.mx >= pad.l && hv.mx <= pad.l + pw && hv.my >= pad.t && hv.my <= pad.t + ph) {
-    let bestIdx = 1, bestDist = Infinity;
-    for (let i = 1; i < Math.max(trA.length, trB.length); i++) {
-      for (const tr of [trA, trB]) {
-        if (i >= tr.length) continue;
+    let bestSide = 'a', bestIdx = 1, bestDist = Infinity;
+    for (const [side, tr] of [['a', trA], ['b', trB]]) {
+      for (let i = 1; i < tr.length; i++) {
         const d = Math.hypot(mapX(tr[i].x) - hv.mx, mapY(tr[i].y) - hv.my);
-        if (d < bestDist) { bestDist = d; bestIdx = i; }
+        if (d < bestDist) { bestDist = d; bestIdx = i; bestSide = side; }
       }
     }
     if (bestDist < 55) {
-      const aEmpty = bestIdx >= trA.length;
-      const bEmpty = bestIdx >= trB.length;
-      const pA = trA[Math.min(bestIdx, trA.length - 1)];
-      const pB = trB[Math.min(bestIdx, trB.length - 1)];
-      for (const [p, col, empty] of [[pA, COLOR_A, aEmpty], [pB, COLOR_B, bEmpty]]) {
-        if (empty) continue;
+      const highlightDot = (p, col, dim = false) => {
+        ctx.save();
+        ctx.globalAlpha = dim ? 0.45 : 1;
         ctx.strokeStyle = '#fff';
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -1142,15 +1265,69 @@ function drawRecoilCanvas(a, b) {
         ctx.stroke();
         ctx.fillStyle = col;
         ctx.fill();
+        ctx.restore();
+      };
+
+      if (isTimeMode) {
+        const ht = (bestSide === 'a' ? trA[bestIdx] : trB[bestIdx]).t;
+        const shotAt = (tr, wep, side) => {
+          if (side === bestSide) return { empty: false, idx: bestIdx, p: tr[bestIdx] };
+          const wEnd = tr[tr.length - 1].t;
+          if (ht > wEnd + 1e-4) return { empty: true, idx: tr.length - 1, p: tr[tr.length - 1] };
+          const idx = Math.min(tr.length - 1, Math.floor((ht * 1000 + 1e-6) / Math.max(1, wep.shot_cd_ms)) + 1);
+          return { empty: false, idx, p: tr[idx] };
+        };
+        const stA = shotAt(trA, a, 'a');
+        const stB = shotAt(trB, b, 'b');
+
+        if (!stA.empty && !stB.empty) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.moveTo(mapX(stA.p.x), mapY(stA.p.y));
+          ctx.lineTo(mapX(stB.p.x), mapY(stB.p.y));
+          ctx.stroke();
+          ctx.restore();
+        }
+        highlightDot(stA.p, COLOR_A, stA.empty);
+        highlightDot(stB.p, COLOR_B, stB.empty);
+
+        const fmtRow = (st, magSec) => st.empty
+          ? `Empty @ ${fmtSec(magSec)} (#${st.idx} · ↑${st.p.y.toFixed(1)}°)`
+          : `#${st.idx} · ↑${st.p.y.toFixed(2)}° · ${st.p.x >= 0 ? '+' : ''}${st.p.x.toFixed(2)}° X`;
+        const rateLine = (!stA.empty && !stB.empty && ht >= 0.1)
+          ? `<div class="tt-win">Pull-down rate: ${(stA.p.y / ht).toFixed(1)}°/s vs ${(stB.p.y / ht).toFixed(1)}°/s</div>`
+          : '';
+        showTooltip('tt-recoil', hv.mx, hv.my, w, h, `
+          <div class="tt-hdr">t = ${fmtSec(ht)} Elapsed</div>
+          <div class="tt-row"><span class="tt-a">${a.name}</span><span>${fmtRow(stA, aMagSec)}</span></div>
+          <div class="tt-row"><span class="tt-b">${b.name}</span><span>${fmtRow(stB, bMagSec)}</span></div>
+          ${rateLine}
+        `);
+      } else {
+        const aEmpty = bestIdx >= trA.length;
+        const bEmpty = bestIdx >= trB.length;
+        const pA = trA[Math.min(bestIdx, trA.length - 1)];
+        const pB = trB[Math.min(bestIdx, trB.length - 1)];
+        if (!aEmpty) highlightDot(pA, COLOR_A, false);
+        if (!bEmpty) highlightDot(pB, COLOR_B, false);
+        const fmtPt = (p, tr, empty) => empty
+          ? `Empty @ #${tr.length - 1} (${fmtSec(p.t)})`
+          : `${fmtSec(p.t)} · ↑${p.y.toFixed(2)}° · ${p.x >= 0 ? '+' : ''}${p.x.toFixed(2)}° X`;
+        let timeNote = '';
+        if (!aEmpty && !bEmpty && Math.abs(pA.t - pB.t) >= 0.01) {
+          const faster = pA.t < pB.t ? a.name : b.name;
+          timeNote = `<div class="tt-win">${faster} reaches #${bestIdx} ${Math.abs(pA.t - pB.t).toFixed(2)}s earlier</div>`;
+        }
+        showTooltip('tt-recoil', hv.mx, hv.my, w, h, `
+          <div class="tt-hdr">Shot #${bestIdx} Cumulative</div>
+          <div class="tt-row"><span class="tt-a">${a.name}</span><span>${fmtPt(pA, trA, aEmpty)}</span></div>
+          <div class="tt-row"><span class="tt-b">${b.name}</span><span>${fmtPt(pB, trB, bEmpty)}</span></div>
+          ${timeNote}
+        `);
       }
-      const fmtPt = (p, tr, empty) => empty
-        ? `Mag empty @ #${tr.length - 1} (↑${p.y.toFixed(1)}°)`
-        : `↑${p.y.toFixed(2)}° · ${p.x >= 0 ? '+' : ''}${p.x.toFixed(2)}° X`;
-      showTooltip('tt-recoil', hv.mx, hv.my, w, h, `
-        <div class="tt-hdr">Shot #${bestIdx} Cumulative</div>
-        <div class="tt-row"><span class="tt-a">${a.name}</span><span>${fmtPt(pA, trA, aEmpty)}</span></div>
-        <div class="tt-row"><span class="tt-b">${b.name}</span><span>${fmtPt(pB, trB, bEmpty)}</span></div>
-      `);
     } else {
       hideTooltip('tt-recoil');
     }
@@ -1293,10 +1470,18 @@ function drawSpreadCanvas(a, b) {
   const { ctx, w, h } = c;
   const hasShotgun = a.pellets > 1 || b.pellets > 1;
   const dist = Math.max(5, state.cmpDist);
+  const isShotView = state.spreadChartMode === 'shots';
 
   document.getElementById('spread-title').textContent = hasShotgun
-    ? `ADS Spread Bloom (20 Hz) + Shotgun 8-Pellet Pattern @ ${dist} m`
-    : `ADS Spread Bloom over Time (Exact 20 Hz Simulation @ ${dist} m)`;
+    ? `ADS Spread Bloom (${isShotView ? 'Per Bullet' : '20 Hz Ticks'}) + Shotgun 8-Pellet Pattern @ ${dist} m`
+    : `ADS Spread Bloom over Time (${isShotView ? 'Actual Bullets Fired' : '20 Hz Server Ticks'} @ ${dist} m)`;
+
+  const subEl = document.getElementById('spread-subtitle');
+  if (subEl) {
+    subEl.textContent = isShotView
+      ? 'Identical for 3rd-person ADS & scoped/FP ADS (0% move penalty). Each dot = 1 bullet fired at its exact 20 Hz spread; toggle 20 Hz Engine Ticks to see the 50 ms internal decay timer between shots.'
+      : 'Identical for 3rd-person ADS & scoped/FP ADS (0% move penalty). Line = internal 20 Hz (50 ms) timer state; filled dots = ticks where a bullet fires (+ShotInc); un-dotted vertices = idle decay ticks (−TickDec).';
+  }
 
   const rightPanelW = hasShotgun ? Math.min(250, w * 0.34) : 0;
   const pad = { l: 58, r: 22 + rightPanelW, t: 34, b: 44 };
@@ -1310,12 +1495,19 @@ function drawSpreadCanvas(a, b) {
   const simB = simulateSpread20Hz(b, maxSec);
   const trA = simA.pts;
   const trB = simB.pts;
+  const shotsA = trA.filter(p => p.shotNum !== null);
+  const shotsB = trB.filter(p => p.shotNum !== null);
   const toCm = s => s * dist * 100;
-  const maxCm = Math.max(10, ...trA.map(p => toCm(p.s)), ...trB.map(p => toCm(p.s))) * 1.15;
+  const plotA = isShotView ? shotsA : trA;
+  const plotB = isShotView ? shotsB : trB;
+  const maxCm = Math.max(10, ...plotA.map(p => toCm(p.s)), ...plotB.map(p => toCm(p.s))) * 1.15;
 
   const xTicks = [0, 0.25, 0.5, 0.75, 1].map(f => ({ val: maxSec * f, frac: f }));
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map(f => ({ val: maxCm * f, frac: f }));
-  drawGrid(ctx, pad, pw, ph, xTicks, yTicks, v => `${v.toFixed(1)}s`, v => `±${v.toFixed(0)}`, 'Sustained Fire Duration — stops at empty mag (s)', `Spread Radius (±cm @ ${dist}m)`);
+  const xLabel = isShotView
+    ? 'Bullet Fire Time — 1 dot per fired bullet, stops at empty mag (s)'
+    : 'Sustained Fire Duration — 20 Hz (50 ms) internal timer, decays once empty (s)';
+  drawGrid(ctx, pad, pw, ph, xTicks, yTicks, v => `${v.toFixed(1)}s`, v => `±${v.toFixed(0)}`, xLabel, `Spread Radius (±cm @ ${dist}m)`);
 
   const mapX = t => pad.l + (Math.min(t, maxSec) / maxSec) * pw;
   const mapY = cm => pad.t + ph * (1 - cm / maxCm);
@@ -1340,19 +1532,36 @@ function drawSpreadCanvas(a, b) {
   drawEmptyMark(simA.magEmptySec, COLOR_A, `${a.mag}rd empty`, 0);
   drawEmptyMark(simB.magEmptySec, COLOR_B, `${b.mag}rd empty`, 1);
 
-  const drawSp = (pts, col) => {
+  const drawSeries = (linePts, dotPts, col) => {
+    ctx.save();
     ctx.strokeStyle = col;
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = isShotView ? 1.85 : 2.0;
+    ctx.globalAlpha = isShotView ? 0.78 : 0.85;
     ctx.beginPath();
-    pts.forEach((p, i) => {
+    linePts.forEach((p, i) => {
       const x = mapX(p.t), y = mapY(toCm(p.s));
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     });
     ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    const dotR = dotPts.length > 55 ? 2.3 : (isShotView ? 3.4 : 2.6);
+    for (const p of dotPts) {
+      const x = mapX(p.t), y = mapY(toCm(p.s));
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(x, y, dotR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#090e1a';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    ctx.restore();
   };
-  drawSp(trA, COLOR_A);
-  drawSp(trB, COLOR_B);
+
+  drawSeries(plotA, shotsA, COLOR_A);
+  drawSeries(plotB, shotsB, COLOR_B);
 
   drawLegend(ctx, pad.l, 16, [
     { color: COLOR_A, label: `${a.name} (${a.mag}rd · ±${toCm(a.ads_spread_min).toFixed(1)}→±${toCm(simA.peakSpread).toFixed(1)} cm)` },
@@ -1363,18 +1572,79 @@ function drawSpreadCanvas(a, b) {
   const hv = state.hover.spread;
   if (hv && hv.mx >= pad.l && hv.mx <= pad.l + pw && hv.my >= pad.t && hv.my <= pad.t + ph) {
     const ht = ((hv.mx - pad.l) / pw) * maxSec;
-    const sA = sampleTraceY(trA, ht, 't', 's');
-    const sB = sampleTraceY(trB, ht, 't', 's');
-    const hx = mapX(ht);
-    ctx.strokeStyle = 'rgba(226, 232, 240, 0.5)';
-    ctx.beginPath(); ctx.moveTo(hx, pad.t); ctx.lineTo(hx, pad.t + ph); ctx.stroke();
-    ctx.fillStyle = COLOR_A; ctx.beginPath(); ctx.arc(hx, mapY(toCm(sA)), 4, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = COLOR_B; ctx.beginPath(); ctx.arc(hx, mapY(toCm(sB)), 4, 0, Math.PI * 2); ctx.fill();
-    showTooltip('tt-spread', hv.mx, hv.my, w, h, `
-      <div class="tt-hdr">t = ${ht.toFixed(2)} s @ ${dist} m</div>
-      <div class="tt-row"><span class="tt-a">${a.name}</span><span>±${toCm(sA).toFixed(1)} cm</span></div>
-      <div class="tt-row"><span class="tt-b">${b.name}</span><span>±${toCm(sB).toFixed(1)} cm</span></div>
-    `);
+    const drawHiDot = (p, col, hollow = false) => {
+      const x = mapX(p.t), y = mapY(toCm(p.s));
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(x, y, 5.2, 0, Math.PI * 2);
+      if (hollow) {
+        ctx.fillStyle = '#0c1322';
+        ctx.fill();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = col;
+        ctx.fill();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
+
+    if (isShotView) {
+      const nearestShot = (shots, sim, wep) => {
+        if (!shots.length) return null;
+        if (sim.magEmptySec <= maxSec && ht > sim.magEmptySec + 0.12) {
+          return { empty: true, emptySec: sim.magEmptySec, mag: wep.mag };
+        }
+        let best = shots[0], bestDt = Math.abs(shots[0].t - ht);
+        for (let i = 1; i < shots.length; i++) {
+          const dt = Math.abs(shots[i].t - ht);
+          if (dt < bestDt) { bestDt = dt; best = shots[i]; }
+        }
+        return { empty: false, pt: best };
+      };
+      const mA = nearestShot(shotsA, simA, a);
+      const mB = nearestShot(shotsB, simB, b);
+      const hx = mapX(ht);
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(hx, pad.t); ctx.lineTo(hx, pad.t + ph); ctx.stroke();
+      if (mA && !mA.empty) drawHiDot(mA.pt, COLOR_A, false);
+      if (mB && !mB.empty) drawHiDot(mB.pt, COLOR_B, false);
+      const fmtShotRow = (m) => !m ? '—' : m.empty
+        ? `Empty @ ${m.emptySec.toFixed(2)}s (${m.mag} rd)`
+        : `#${m.pt.shotNum} @ ${m.pt.t.toFixed(2)}s · ±${toCm(m.pt.s).toFixed(1)} cm`;
+      showTooltip('tt-spread', hv.mx, hv.my, w, h, `
+        <div class="tt-hdr">t ≈ ${ht.toFixed(2)} s @ ${dist} m · Fired Bullets</div>
+        <div class="tt-row"><span class="tt-a">${a.name}</span><span>${fmtShotRow(mA)}</span></div>
+        <div class="tt-row"><span class="tt-b">${b.name}</span><span>${fmtShotRow(mB)}</span></div>
+      `);
+    } else {
+      const tickIdx = Math.max(0, Math.min(trA.length - 1, Math.round(ht / 0.05)));
+      const pA = trA[tickIdx];
+      const pB = trB[Math.min(tickIdx, trB.length - 1)];
+      const tickT = pA.t;
+      const hx = mapX(tickT);
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.45)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(hx, pad.t); ctx.lineTo(hx, pad.t + ph); ctx.stroke();
+      drawHiDot(pA, COLOR_A, pA.shotNum === null);
+      drawHiDot(pB, COLOR_B, pB.shotNum === null);
+      const fmtTickRow = (p, sim) => {
+        const tag = p.shotNum !== null
+          ? `Shot #${p.shotNum}`
+          : (sim.magEmptySec <= maxSec && p.t > sim.magEmptySec + 1e-4 ? 'empty decay' : 'idle decay');
+        return `${tag} · ±${toCm(p.s).toFixed(1)} cm`;
+      };
+      showTooltip('tt-spread', hv.mx, hv.my, w, h, `
+        <div class="tt-hdr">t = ${tickT.toFixed(2)} s (Tick #${tickIdx + 1}) @ ${dist} m</div>
+        <div class="tt-row"><span class="tt-a">${a.name}</span><span>${fmtTickRow(pA, simA)}</span></div>
+        <div class="tt-row"><span class="tt-b">${b.name}</span><span>${fmtTickRow(pB, simB)}</span></div>
+      `);
+    }
   } else {
     hideTooltip('tt-spread');
   }

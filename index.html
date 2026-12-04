@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ROB RUN — Hidden Stats &amp; Mechanics DB (v0.7.0)</title>
   <meta name="description" content="Open-source database of hidden weapon stats, recoil patterns, 20Hz spread, armor TTK, vehicle physics, and driving augmentation bonuses for ROB RUN." />
-  <link rel="stylesheet" href="./styles.css?v=6" />
+  <link rel="stylesheet" href="./styles.css?v=7" />
 </head>
 <body>
   <header class="topbar">
@@ -157,7 +157,13 @@
           <div class="card-head">
             <div>
               <h3>Full-Magazine Recoil Pattern Overlay</h3>
-              <p class="hint">Exact per-shot recoil limited to each weapon's magazine size. Hover any shot for exact degrees.</p>
+              <p class="hint" id="recoil-subtitle">Exact per-shot recoil limited to each weapon's magazine. Toggle elapsed-time vs shot-count markers; hover to compare.</p>
+            </div>
+            <div class="head-controls">
+              <div class="segmented segmented-sm" id="recoil-mode">
+                <button type="button" data-rmode="time" class="active">By Time</button>
+                <button type="button" data-rmode="shot">By Shot #</button>
+              </div>
             </div>
           </div>
           <div class="canvas-box">
@@ -194,7 +200,13 @@
         <div class="card-head">
           <div>
             <h3 id="spread-title">ADS Spread Bloom (Exact 20 Hz · Magazine-Bounded)</h3>
-            <p class="hint" id="spread-subtitle">Hover over time for exact ±cm spread radius at the selected distance. Fires up to each weapon's magazine size, then decays once empty. Zero movement penalty while ADS.</p>
+            <p class="hint" id="spread-subtitle">Identical for 3rd-person ADS &amp; scoped/FP ADS (0% move penalty). Each dot is an actual bullet fired; toggle 20 Hz Ticks to see the 50 ms internal decay timer between shots.</p>
+          </div>
+          <div class="head-controls">
+            <div class="segmented segmented-sm" id="spread-chart-mode">
+              <button type="button" data-scmode="shots" class="active">Fired Bullets</button>
+              <button type="button" data-scmode="ticks">20 Hz Engine Ticks</button>
+            </div>
           </div>
         </div>
         <div class="canvas-box">
@@ -409,6 +421,6 @@
     </div>
   </footer>
 
-  <script type="module" src="./app.js?v=6"></script>
+  <script type="module" src="./app.js?v=7"></script>
 </body>
 </html>

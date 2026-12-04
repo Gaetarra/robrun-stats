@@ -725,8 +725,8 @@ canvas {
   line-height: 1.45;
   color: var(--text);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
-  min-width: 165px;
-  max-width: 260px;
+  min-width: 175px;
+  max-width: 330px;
   backdrop-filter: blur(6px);
 }
 
@@ -742,8 +742,9 @@ canvas {
 .chart-tooltip .tt-row {
   display: flex;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .chart-tooltip .tt-a { color: var(--cyan); font-weight: 650; }
