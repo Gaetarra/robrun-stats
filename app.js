@@ -190,56 +190,67 @@ function simulateKill(w, dist, armorTier, zone, useReloadCancel = state.cmpReloa
   return { dmg: baseBody, effDmg: avgShot, stk: shots, ttkMs, pureFireMs, reloads, reloadMs, reloadedShells, dps };
 }
 
-// Simulate exact 20 Hz spread across one full magazine (w.mag shots)
+// Exact ROB RUN 20 Hz (50 ms) tick loop matching FireSystem.Tick + WeaponSpreadSystem.Tick:
+// On ticks where a shot fires (ShotEvent.Invoked == true), ONLY +shot_inc runs (no -tick_dec).
+// On non-shot ticks, ONLY -tick_dec runs. Bullets use pre-increment spread.
 function simulateMagSpread20Hz(w, minSpread, maxSpread) {
-  const cdSec = w.shot_cd_ms / 1000;
   let cur = minSpread;
   let peakSpread = minSpread;
-  let tickRem = 0;
+  let shotEndTs = 0;
+  let tMs = 0;
+  let hitsCapShot = null;
   const shots = [];
 
-  for (let i = 0; i < w.mag; i++) {
-    peakSpread = Math.max(peakSpread, cur);
-    shots.push({ i, t: i * cdSec, spread: cur });
-    cur = Math.min(maxSpread, cur + w.shot_inc);
-    tickRem += cdSec;
-    while (tickRem >= 0.05 - 1e-9) {
-      cur = Math.max(minSpread, cur - w.tick_dec);
-      tickRem -= 0.05;
+  while (shots.length < w.mag && tMs < 60000) {
+    if (tMs >= shotEndTs) {
+      const idx = shots.length;
+      peakSpread = Math.max(peakSpread, cur);
+      if (hitsCapShot === null && maxSpread > minSpread && cur >= maxSpread - 1e-6) {
+        hitsCapShot = idx + 1;
+      }
+      shots.push({ i: idx, t: tMs / 1000, spread: cur });
+      const offset = idx > 0 ? Math.min(50, tMs - shotEndTs) : 0;
+      shotEndTs = tMs + w.shot_cd_ms - offset;
+      cur = Math.min(maxSpread, Math.max(minSpread, cur + w.shot_inc));
+    } else {
+      cur = Math.min(maxSpread, Math.max(minSpread, cur - w.tick_dec));
     }
+    tMs += 50;
   }
-  return { shots, peakSpread, magEmptySec: Math.max(0, w.mag - 1) * cdSec };
+  const magEmptySec = shots.length ? shots[shots.length - 1].t : 0;
+  return { shots, peakSpread, hitsCapShot, magEmptySec };
 }
 
 function simulateSpread20Hz(w, maxSec = 2.0) {
-  const dt = 0.05;
-  const cd = w.shot_cd_ms / 1000;
-  let s = w.ads_spread_min;
-  let nextShot = 0;
-  let nextTick = dt;
+  const minSpread = w.ads_spread_min;
+  const maxSpread = w.ads_spread_max;
+  let cur = minSpread;
+  let shotEndTs = 0;
   let fired = 0;
-  let peakSpread = s;
-  const pts = [{ t: 0, s }];
+  let peakSpread = minSpread;
+  let magEmptySec = 0;
+  const pts = [];
+  const maxMs = Math.round(maxSec * 1000);
 
-  while (true) {
-    const canShoot = fired < w.mag && nextShot <= maxSec + 1e-6;
-    const canTick = nextTick <= maxSec + 1e-6;
-    if (!canShoot && !canTick) break;
-
-    if (canShoot && (!canTick || nextShot < nextTick - 1e-9)) {
-      pts.push({ t: nextShot, s });
-      peakSpread = Math.max(peakSpread, s);
-      s = Math.min(w.ads_spread_max, s + w.shot_inc);
-      pts.push({ t: nextShot, s });
+  for (let tMs = 0; tMs <= maxMs; tMs += 50) {
+    pts.push({ t: tMs / 1000, s: cur });
+    if (fired < w.mag && tMs >= shotEndTs) {
+      peakSpread = Math.max(peakSpread, cur);
+      const offset = fired > 0 ? Math.min(50, tMs - shotEndTs) : 0;
+      shotEndTs = tMs + w.shot_cd_ms - offset;
+      magEmptySec = tMs / 1000;
       fired++;
-      nextShot += cd;
+      cur = Math.min(maxSpread, Math.max(minSpread, cur + w.shot_inc));
     } else {
-      s = Math.max(w.ads_spread_min, s - w.tick_dec);
-      pts.push({ t: nextTick, s });
-      nextTick += dt;
+      cur = Math.min(maxSpread, Math.max(minSpread, cur - w.tick_dec));
     }
   }
-  const magEmptySec = Math.max(0, w.mag - 1) * cd;
+  // If weapon hasn't emptied within maxMs, compute exact empty time from full-mag sim
+  if (fired < w.mag) {
+    const full = simulateMagSpread20Hz(w, minSpread, maxSpread);
+    peakSpread = full.peakSpread;
+    magEmptySec = full.magEmptySec;
+  }
   return { pts, peakSpread, magEmptySec };
 }
 
@@ -1000,10 +1011,10 @@ function drawTargetSpreadSimulator(a, b) {
     };
 
     const peakSub = !hasMagBloom
-      ? `No bloom — decay ≥ RPM`
-      : (peakMagSpread < bounds.max * 0.99
-        ? `Empty @ ${wep.mag}rd (cap ±${(rCapM * 100).toFixed(0)}cm)`
-        : `Hits cap within ${wep.mag} rd`);
+      ? `Resets to min between shots`
+      : (magSim.hitsCapShot
+        ? `Hits ±${(rCapM * 100).toFixed(0)}cm cap on shot #${magSim.hitsCapShot}`
+        : `Empty @ ${wep.mag}rd (cap ±${(rCapM * 100).toFixed(0)}cm)`);
 
     drawStatCard(52, isSg ? '8-PELLET CONE HIT RATE' : `${wep.mag}-RD MAG HIT RATE`, `${hitPct}% (${hits}/${nSamples})`, hitCol, headHits > 0 ? `${headHits} head · ${hits - headHits} body` : 'Pure spread (no recoil)');
     drawStatCard(120, isSg ? `${stance === 'ads' ? 'ADS' : 'HIP'} PELLET RADIUS` : '1ST-SHOT SPREAD (SOLID)', `±${(rMinM * 100).toFixed(1)} cm`, col, isSg ? `${sgConeDeg}° fixed pellet ring` : `${((Math.atan(bounds.min) * 180) / Math.PI).toFixed(2)}° cone radius`);

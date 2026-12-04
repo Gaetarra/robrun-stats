@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ROB RUN — Hidden Stats &amp; Mechanics DB (v0.7.0)</title>
   <meta name="description" content="Open-source database of hidden weapon stats, recoil patterns, 20Hz spread, armor TTK, vehicle physics, and driving augmentation bonuses for ROB RUN." />
-  <link rel="stylesheet" href="./styles.css?v=5" />
+  <link rel="stylesheet" href="./styles.css?v=6" />
 </head>
 <body>
   <header class="topbar">
@@ -353,8 +353,8 @@
 
         <article class="card mech-card">
           <span class="tag tag-cyan">Weapons · Spread</span>
-          <h3>20 Hz Spread Tick &amp; Binary ADS Snap</h3>
-          <p>Spread decays on a fixed <strong>20 Hz (50 ms)</strong> loop regardless of framerate. Because ADS spread snaps instantaneously to the ADS envelope the moment ADS activates (no ramp), firing immediately after ADS completes gives full first-shot accuracy.</p>
+          <h3>20 Hz Spread Loop &amp; Binary ADS Snap</h3>
+          <p>Spread runs on a fixed <strong>20 Hz (50 ms)</strong> tick: on ticks where a shot fires, spread adds <code>+ShotInc</code> <em>without</em> decaying; on non-shot ticks, it subtracts <code>−TickDec</code>. Because ADS snaps instantaneously to the ADS envelope the moment ADS finishes (no ramp), firing immediately after ADS gives full first-shot accuracy.</p>
         </article>
 
         <article class="card mech-card">
@@ -366,31 +366,25 @@
         <article class="card mech-card">
           <span class="tag tag-cyan">Weapons · Mobility &amp; HUD</span>
           <h3>Zero Weapon Weight &amp; Fake HUD Crosshair</h3>
-          <p>All 46 weapon variants share the exact same movement speed profile (<code>5.7 m/s</code> sprint, <code>4.0 m/s</code> walk, <code>2.1 m/s</code> ADS walk)—holding an LM 249 LMG is just as fast as a pistol. Meanwhile, the dynamic HUD crosshair uses a separate cosmetic animation that still expands even when true ADS spread stays near-zero.</p>
-        </article>
-
-        <article class="card mech-card">
-          <span class="tag tag-emerald">Combat · Armor &amp; HP</span>
-          <h3>Armor Segments = 25 AP (+34% Jump on Bastion)</h3>
-          <p>Players have <strong>100 Base HP</strong> (critical warning at 20 HP, knocked bleedout pool = 150 HP). Each armor segment holds <strong>25 AP</strong> with <strong>zero bleed-through</strong> until broken (overflow carries to HP on the breaking shot): Light = <code>25 AP</code> (125 EHP), Medium = <code>50 AP</code> (150 EHP), Heavy = <code>75 AP</code> (175 EHP), Assault = <code>100 AP</code> (200 EHP). <strong>Bastion Body Armor</strong> has the same 4 segments (<code>100 AP</code>) plus <strong>25% damage block</strong>, absorbing <strong>134 effective damage (234 total EHP)</strong>.</p>
+          <p>All 46 weapon variants share the exact same movement speed profile (<code>5.7 m/s</code> sprint, <code>4.0 m/s</code> walk, <code>2.1 m/s</code> ADS walk)—holding an LM 249 LMG is just as fast as a pistol. Meanwhile, the dynamic HUD crosshair runs its own cosmetic bloom animation separate from the real 20 Hz server spread.</p>
         </article>
 
         <article class="card mech-card">
           <span class="tag tag-amber">Vehicles · Acceleration</span>
           <h3>Intercooler == Turbo Kit (Stack Both!)</h3>
-          <p>Both <strong>Turbo Kit</strong> and <strong>Intercooler</strong> add the exact same per-car flat bonus to <code>DriveForceAcceleration</code>, stacking linearly (e.g., Longhorn Titan gets <code>+1.07</code> from Improved Turbo + <code>+1.07</code> from Improved Intercooler = <code>+2.14 m/s²</code>, cutting 0–80 km/h from <code>3.40s</code> to <code>2.58s</code>).</p>
+          <p>Both <strong>Turbo Kit</strong> and <strong>Intercooler</strong> add the exact same per-car flat bonus to <code>DriveForceAcceleration</code>, stacking linearly with no cap (e.g., Longhorn Titan gets <code>+1.07</code> from Improved Turbo + <code>+1.07</code> from Improved Intercooler = <code>+2.14 m/s²</code>, cutting 0–80 km/h from <code>3.40s</code> to <code>2.58s</code>).</p>
         </article>
 
         <article class="card mech-card">
           <span class="tag tag-rose">Vehicles · Rotors Myth</span>
           <h3>Brake / Racing Rotors = SPACEBAR Drift Only (Not S Brake!)</h3>
-          <p>Brake Rotor and Racing Rotor <strong>only</strong> modify <code>BlockFrictionStiffness</code>, which activates only when a wheel's spin speed drops below <code>0.1 m/s</code> (locked). Regular <strong><code>S</code> braking</strong> never locks wheels while moving above ~1.3 km/h—so rotors give <strong>0% shorter <code>S</code> stopping distance</strong> and <strong>0% normal cornering grip</strong>! Only <strong><code>SPACEBAR</code> (handbrake)</strong> instantly locks the rear wheels, giving slightly tighter/shorter Spacebar drifts (and the front rotor bonus barely ever triggers while driving).</p>
+          <p>Brake Rotor and Racing Rotor <strong>only</strong> modify <code>BlockFrictionStiffness</code>, which activates only when a wheel's spin speed drops below <code>0.1 m/s</code> (locked). Regular <strong><code>S</code> braking</strong> never locks wheels while moving above ~1.3 km/h—so rotors give <strong>0% shorter <code>S</code> stopping distance</strong> and <strong>0% normal cornering grip</strong>! Only <strong><code>SPACEBAR</code> (handbrake)</strong> locks the rear wheels.</p>
         </article>
 
         <article class="card mech-card">
           <span class="tag tag-amber">Vehicles · Handling Cap</span>
           <h3>The Pacejka Friction Circle &amp; Zero-Slip Cap</h3>
-          <p>Tires compute lateral cornering force as <code>Curve(slip°) × Load × LatStiffness</code>, clamped by both the <strong>friction circle</strong> (shared with throttle/braking) and <strong>MaxPossibleLateralForce</strong> (the exact force that cancels lateral slip in one 60 Hz tick). Once a car is already below the slip threshold for a corner, extra <code>LatStiffness</code> does nothing—only high-speed limit turns and throttle-on cornering benefit. Steering Rack also never fixes wheelbase turning circle, steering speed, or 5° tire turn-in bite.</p>
+          <p>Tires compute lateral cornering force as <code>Curve(slip°) × Load × LatStiffness</code>, clamped by both the <strong>friction circle</strong> (shared with throttle/braking) and <strong>MaxPossibleLateralForce</strong> (the exact force that cancels lateral slip in one 60 Hz tick). Below that slip threshold, extra <code>LatStiffness</code> does nothing—Steering Rack only helps high-speed limit turns and never shrinks turning radius or speeds up steering lock.</p>
         </article>
 
         <article class="card mech-card">
@@ -400,21 +394,9 @@
         </article>
 
         <article class="card mech-card">
-          <span class="tag tag-amber">Vehicles · Drivetrain Guide</span>
-          <h3>FWD vs. RWD vs. AWD Explained Simply</h3>
-          <p>Every tire has one shared grip circle for gas + turning. <strong>FWD</strong> (Spark, Tensa): front tires steer &amp; pull, so flooring gas mid-turn causes safe wide pushing (understeer). <strong>RWD</strong> (Wild, Police Interceptor): rear tires push 100% of power, so gas mid-turn steals tail grip and causes spin-outs—lift off W before turning! <strong>AWD</strong> (Titan, Royal E <code>37/63</code>, Royal J, Soltempra): splits power across all 4 wheels for balanced traction.</p>
-        </article>
-
-        <article class="card mech-card">
           <span class="tag tag-rose">Vehicles · Dealership UI Bugs</span>
           <h3>Paint-Color Handling Bug &amp; Fake RWD Labels</h3>
           <p>All paint variants of a car share <strong>identical physics</strong>, but only paint variant <code>#1</code> has its dealership Handling bar filled in (e.g., Titan <code>#1</code> = <code>60</code>, Royal E <code>#1</code> = <code>50</code>, Soltempra <code>#1</code> = <code>40</code>)—every other paint color (<code>#2+</code>) falls back to a default <strong><code>10%</code> Handling bar</strong>! Also, <strong>Royal E</strong> (<code>37% F / 63% R</code>) and <strong>Longhorn Van</strong> (<code>16% F / 84% R</code>) are labeled <em>Rear-Wheel Drive</em> in the dealership even though both actually run <strong>rear-biased AWD</strong> in engine physics.</p>
-        </article>
-
-        <article class="card mech-card">
-          <span class="tag tag-rose">Vehicles · Tier 2 Verdict</span>
-          <h3>Longhorn Titan vs. Royal E (and Royal J)</h3>
-          <p>Upgrades make <strong>Longhorn Titan</strong> genuinely strong for loot/cargo runs: max ECU hits <code>98.1 km/h</code> (faster than stock Royal E), max Turbo+Intercooler hits 0–80 in <code>2.58s</code> (faster than stock Royal E's <code>3.00s</code>), and Reinforced Steering Rack matches stock Royal E's rear grip (<code>2.48</code>) while carrying <strong>2× storage (36→72 cells) &amp; 2× cargo (6→8 slots)</strong>. However, <strong>Royal E</strong> keeps an un-upgradeable edge in tight alleys (<code>5.3m</code> vs <code>7.4m</code> turn radius, <code>25</code> vs <code>20 m/s²</code> brakes, +28% sharper 5° bite). At Tier 3, <strong>Royal J</strong> merges Titan-class capacity (36→90 cells / 8 cargo) with Royal E agility and even higher grip.</p>
         </article>
       </div>
     </section>
@@ -427,6 +409,6 @@
     </div>
   </footer>
 
-  <script type="module" src="./app.js?v=5"></script>
+  <script type="module" src="./app.js?v=6"></script>
 </body>
 </html>
