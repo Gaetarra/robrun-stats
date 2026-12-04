@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ROB RUN — Hidden Stats &amp; Mechanics DB (v0.7.0)</title>
   <meta name="description" content="Open-source database of hidden weapon stats, recoil patterns, 20Hz spread, armor TTK, vehicle physics, and driving augmentation bonuses for ROB RUN." />
-  <link rel="stylesheet" href="./styles.css?v=10" />
+  <link rel="stylesheet" href="./styles.css?v=16" />
 </head>
 <body>
   <header class="topbar">
@@ -95,7 +95,7 @@
               <label for="cmp-dist">Target Distance</label>
               <strong id="cmp-dist-val" class="mono">25 m</strong>
             </div>
-            <input type="range" id="cmp-dist" min="0" max="160" step="1" value="25" />
+            <input type="range" id="cmp-dist" min="1" max="160" step="1" value="25" />
           </div>
 
           <div class="slider-group">
@@ -145,13 +145,18 @@
               <button type="button" data-pose="ads">Rifle ADS</button>
             </div>
             <div class="segmented segmented-sm" id="spread-stance">
-              <button type="button" data-stance="ads" class="active">ADS</button>
-              <button type="button" data-stance="hip_stand">Hip (Still)</button>
-              <button type="button" data-stance="hip_move">Hip (Moving)</button>
+              <button type="button" data-stance="ads_tp" title="Third-person over-shoulder ADS (50°–55° FOV, camera +0.8 m behind shooter)">3P ADS</button>
+              <button type="button" data-stance="ads_fp" class="active" title="First-person / telescopic optic sight ADS (35°–55° FOV, eye-level camera — unavailable on pistols)">Scope / Optic</button>
+              <button type="button" data-stance="hip_stand" title="Third-person hipfire standing still (60° FOV, camera +2.0 m behind shooter)">Hip (Still)</button>
+              <button type="button" data-stance="hip_move" title="Third-person hipfire while moving (60° FOV, camera +2.0 m behind shooter)">Hip (Move)</button>
             </div>
             <label class="toggle-check toggle-check-sm" title="Overlay ROB RUN's exact 3-shape server bullet hitbox (29 cm head sphere, 52 cm torso capsule, 44 cm legs capsule — shared by both Man & Woman)">
               <input type="checkbox" id="spread-show-hitbox" checked />
               <span>Server Hitbox</span>
+            </label>
+            <label class="toggle-check toggle-check-sm" title="Overlay each weapon's exact full-magazine recoil pattern (uncontrolled spray climb + horizontal drift) onto the target and simulated bullet impacts">
+              <input type="checkbox" id="spread-show-recoil" />
+              <span>Recoil Pattern</span>
             </label>
             <button type="button" class="btn btn-sm btn-accent" id="spread-reroll-btn">↻ Re-Roll</button>
           </div>
@@ -269,12 +274,12 @@
           </div>
           <div class="head-controls">
             <div class="segmented segmented-sm" id="steer-vis-mode">
-              <button type="button" data-smode="uturn" class="active">Street U-Turn</button>
-              <button type="button" data-smode="highspeed">High-Speed Spin-Out</button>
+              <button type="button" data-smode="highspeed" class="active">High-Speed Spin-Out</button>
+              <button type="button" data-smode="uturn">Street U-Turn</button>
             </div>
           </div>
         </div>
-        <div class="steer-controls" id="steer-hs-controls" style="display:none;">
+        <div class="steer-controls" id="steer-hs-controls">
           <div class="slider-group" style="flex:1;min-width:200px;">
             <div class="slider-head">
               <label for="steer-speed">Cornering Speed</label>
@@ -438,6 +443,6 @@
     </div>
   </footer>
 
-  <script type="module" src="./app.js?v=10"></script>
+  <script type="module" src="./app.js?v=16"></script>
 </body>
 </html>

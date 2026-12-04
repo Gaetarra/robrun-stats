@@ -39,7 +39,16 @@ const CHAR_MODELS = {
 };
 const SERVER_HITBOX = { headR: 0.145, bodyR: 0.260, legsR: 0.220 };
 const CHAR_IMG_META = { w: 330, h: 570, pxPerM: 300, centerX: 165, feetY: 564 };
-const DEFAULT_HIP_FOV = 60.0; // Verified from space-battle_scenes_all.bundle Camera FOV
+// Verified from space-battle_scenes_all.bundle (ArmedVCam) & references.dat (BattleCharacterConfig.CameraStand + WeaponAimCameraDescriptions):
+//   Hipfire: 60° FOV, camera +1.95 m behind shooter (CameraStand Dist 2.00 m - Sh.z 0.05 m, Sh.x = +0.45 m)
+//   3P ADS:  50°–55° FOV, camera +0.80 m behind shooter (default_third_person Dist 1.00 m - Sh.z 0.20 m, Sh.x = +0.33 m)
+//   FP/Optic: 35°–55° FOV, camera at optic lens (Dist 0.00 m, Sh.z ≈ +0.10 m)
+const CAMERA_PRESETS = {
+  hip: { fov: 60.0, setbackM: 1.95, shoulderX: 0.45 },
+  tp:  { setbackM: 0.80, shoulderX: 0.33 },
+  fp:  { setbackM: -0.10, shoulderX: 0.00 }
+};
+const OPTIC_NAMES = { iron: 'Iron Sights', dot: 'Red Dot', holo: 'Holographic', acog: 'Telescopic' };
 
 function preloadCharacterSprites() {
   for (const model of Object.values(CHAR_MODELS)) {
@@ -84,14 +93,15 @@ const state = {
   spreadPose: 'default',
   spreadView: 'zoom',
   spreadShowHitbox: true,
-  spreadStance: 'ads',
+  spreadShowRecoil: false,
+  spreadStance: 'ads_fp',
   spreadSeed: 1,
 
   // Vehicles & Augments
   carA: { id: 'longhorn_titan_1', ecu: 0, turbo: 0, cooling: 0, steer: 0, susp: 0, bags: 0, cargo: 0 },
   carB: { id: 'royal_e_1', ecu: 0, turbo: 0, cooling: 0, steer: 0, susp: 0, bags: 0, cargo: 0 },
   carSort: { key: 'tier_idx', dir: 1 },
-  steerVisMode: 'uturn',
+  steerVisMode: 'highspeed',
   steerSpeedKmh: 85,
   steerThrottle: true,
 
@@ -110,7 +120,7 @@ const TIER_ORDER = { Starter: 0, 'Tier 1': 1, 'Tier 2': 2, 'Tier 3': 3, 'Tier 4'
 // ==================== INIT ====================
 async function init() {
   const [wepData, carData, armorData] = await Promise.all([
-    fetch('./data/weapons.json').then(r => r.json()),
+    fetch('./data/weapons.json?v=12').then(r => r.json()),
     fetch('./data/cars.json').then(r => r.json()),
     fetch('./data/armor.json').then(r => r.json())
   ]);
@@ -560,6 +570,11 @@ function setupCompareTab() {
     renderCompareCanvases();
   });
 
+  document.getElementById('spread-show-recoil').addEventListener('change', e => {
+    state.spreadShowRecoil = e.target.checked;
+    renderCompareCanvases();
+  });
+
   document.getElementById('spread-stance').addEventListener('click', e => {
     const btn = e.target.closest('button');
     if (!btn) return;
@@ -575,7 +590,7 @@ function setupCompareTab() {
 }
 
 function setCompareDistance(d) {
-  state.cmpDist = Math.max(0, Math.min(160, Math.round(d)));
+  state.cmpDist = Math.max(1, Math.min(160, Math.round(d)));
   document.getElementById('cmp-dist').value = String(state.cmpDist);
   document.getElementById('cmp-dist-val').textContent = `${state.cmpDist} m`;
   if (state.cmpDist > 60 && state.falloffZoom === 60) {
@@ -895,33 +910,145 @@ function makeRng(seed) {
 
 // Clean 2D Target Spread-Cone & Full-Mag Dispersion Visualizer on True-Scale ROB RUN 3D Models
 function drawTargetSpreadSimulator(a, b) {
-  const c = setupCanvas('canvas-spread-target', 340);
+  const isFovView = state.spreadView === 'fov';
+  const canvasEl = document.getElementById('canvas-spread-target');
+  const estW = Math.max(600, Math.round(canvasEl?.getBoundingClientRect().width || 1100));
+  const estFrameW = Math.max(240, Math.round(estW / 2) - 28);
+  const estFrameH = Math.round(estFrameW * (9 / 16));
+  const targetH = isFovView ? Math.max(390, estFrameH + 148) : 340;
+  const c = setupCanvas('canvas-spread-target', targetH);
   if (!c) return;
   const { ctx, w, h } = c;
   const halfW = Math.round(w / 2);
   const dist = Math.max(1, state.cmpDist);
-  const stance = state.spreadStance; // 'ads' | 'hip_stand' | 'hip_move'
-  const isFovView = state.spreadView === 'fov';
+  const stance = state.spreadStance; // 'ads_tp' | 'ads_fp' | 'hip_stand' | 'hip_move'
+  const isAds = stance === 'ads_tp' || stance === 'ads_fp';
   const modelGrp = CHAR_MODELS[state.spreadModel] || CHAR_MODELS.man;
   const poseCfg = modelGrp.poses[state.spreadPose] || modelGrp.poses.default;
+
+  const showRecoil = state.spreadShowRecoil;
 
   const hintEl = document.getElementById('spread-target-hint');
   if (hintEl) {
     hintEl.textContent = isFovView
-      ? `True 16:9 in-game perspective using each weapon's real vertical FOV (60° hipfire · 35°–55° ADS zoom) — ${getDistanceContextLabel(dist)}.`
-      : 'True centimeter scale on real ROB RUN player models with exact shared server hitboxes (29 cm Head · 52 cm Body · 44 cm Legs). Toggle In-Game FOV to preview true perceived size & weapon zoom.';
+      ? `True 16:9 perspective with exact ROB RUN camera geometry (Hip 60° +1.95m · 3P ADS 50°–55° +0.8m · Scope/Optic 35°–55° eye-level)${showRecoil ? ' + uncontrolled full-mag recoil climb' : ''} — ${getDistanceContextLabel(dist)}.`
+      : `True centimeter scale on real ROB RUN player models with exact shared server hitboxes (29 cm Head · 52 cm Body · 44 cm Legs). ${showRecoil ? 'Showing uncontrolled full-mag recoil pattern + 20 Hz spread.' : 'ADS spread is identical in 3P ADS & Scope/Optic.'}`;
   }
 
   const getStanceBounds = (wep) => {
-    if (stance === 'ads') return { min: wep.ads_spread_min, max: wep.ads_spread_max, label: 'ADS' };
+    if (stance === 'ads_tp') return { min: wep.ads_spread_min, max: wep.ads_spread_max, label: '3P ADS' };
+    if (stance === 'ads_fp') {
+      return {
+        min: wep.ads_spread_min,
+        max: wep.ads_spread_max,
+        label: wep.can_fp_ads ? 'Scope / Optic' : '3P ADS (No Optic)'
+      };
+    }
     if (stance === 'hip_stand') return { min: wep.hip_still_stand.min, max: wep.hip_still_stand.max, label: 'Hip (Still)' };
-    return { min: wep.hip_move_stand.min, max: wep.hip_move_stand.max, label: 'Hip (Moving)' };
+    return { min: wep.hip_move_stand.min, max: wep.hip_move_stand.max, label: 'Hip (Move)' };
   };
 
   // Exact 2D orthographic capsule check in meters (invariant across Target Zoom & In-Game FOV views!)
   const inCapsuleM = (xM, yM, cxM, topM, botM, rM) => {
     const cyClamped = Math.max(botM + rM, Math.min(topM - rM, yM));
     return Math.hypot(xM - cxM, yM - cyClamped) <= rM;
+  };
+
+  // Subtle translucent over-shoulder silhouette on bottom-left for authentic 3P Hipfire & 3P ADS framing
+  const drawThirdPersonShoulder = (fx, fy, fw, fh, isHip) => {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(fx, fy, fw, fh);
+    ctx.clip();
+
+    const cx = fx + fw * (isHip ? 0.21 : 0.13);
+    const headY = fy + fh * (isHip ? 0.39 : 0.30);
+    const headR = fh * (isHip ? 0.068 : 0.105);
+    const neckY = headY + headR * 0.96;
+    const shY = neckY + fh * (isHip ? 0.048 : 0.072);
+    const shHalfW = fw * (isHip ? 0.105 : 0.172);
+    const shLeftX = cx - shHalfW;
+    const shRightX = cx + shHalfW;
+
+    ctx.fillStyle = 'rgba(5, 9, 17, 0.46)';
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.15)';
+    ctx.lineWidth = 1.25;
+
+    // Unified smooth back-of-head + neck + shoulders silhouette (no seam between head & neck)
+    ctx.beginPath();
+    ctx.moveTo(shLeftX + shHalfW * 0.12, fy + fh + 4);
+    ctx.quadraticCurveTo(shLeftX - fw * 0.01, fy + fh * 0.80, shLeftX, shY + fh * 0.07);
+    ctx.quadraticCurveTo(shLeftX + fw * 0.008, shY - fh * 0.015, cx - headR * 0.52, neckY);
+    ctx.bezierCurveTo(cx - headR * 0.95, headY + headR * 0.5, cx - headR * 0.95, headY - headR, cx, headY - headR);
+    ctx.bezierCurveTo(cx + headR * 0.95, headY - headR, cx + headR * 0.95, headY + headR * 0.5, cx + headR * 0.52, neckY);
+    ctx.quadraticCurveTo(shRightX - fw * 0.008, shY - fh * 0.015, shRightX, shY + fh * 0.07);
+    ctx.quadraticCurveTo(shRightX + fw * 0.01, fy + fh * 0.80, shRightX - shHalfW * 0.12, fy + fh + 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  // Authentic optic / telescopic sight lens framing for FP ADS (never blocks central enemy or spread circle)
+  const drawOpticOverlay = (fx, fy, fw, fh, fovDeg, accentCol) => {
+    const fcx = fx + fw / 2;
+    const fcy = fy + fh / 2;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(fx, fy, fw, fh);
+    ctx.clip();
+
+    if (fovDeg <= 45) {
+      // Magnified Scope lens housing (35° Star-H / DRM-14, 45° KL-545 / LM 249)
+      const rLens = fh * 0.475;
+      ctx.beginPath();
+      ctx.rect(fx, fy, fw, fh);
+      ctx.arc(fcx, fcy, rLens, 0, Math.PI * 2, true);
+      ctx.fillStyle = 'rgba(4, 7, 14, 0.78)';
+      ctx.fill('evenodd');
+
+      // Subtle glass rim & faint cool lens tint
+      ctx.fillStyle = 'rgba(34, 211, 238, 0.025)';
+      ctx.beginPath();
+      ctx.arc(fcx, fcy, rLens, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.34)';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.arc(fcx, fcy, rLens, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Peripheral scope stadia posts (only along outer edge — inner 54% of lens stays 100% open)
+      const innerR = rLens * 0.56;
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.30)';
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(fcx - rLens + 2, fcy); ctx.lineTo(fcx - innerR, fcy);
+      ctx.moveTo(fcx + innerR, fcy); ctx.lineTo(fcx + rLens - 2, fcy);
+      ctx.moveTo(fcx, fcy + innerR); ctx.lineTo(fcx, fcy + rLens - 2);
+      ctx.stroke();
+    } else {
+      // Wide-aperture 50°–55° FP optic (Red Dot / Holo / Iron Sights) — subtle corner optic vignette
+      const vig = ctx.createRadialGradient(fcx, fcy, fh * 0.38, fcx, fcy, fw * 0.62);
+      vig.addColorStop(0, 'rgba(4, 7, 14, 0)');
+      vig.addColorStop(1, 'rgba(4, 7, 14, 0.46)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(fx, fy, fw, fh);
+
+      // Subtle optic frame bracket corners
+      const pad = 16;
+      const bLen = 18;
+      ctx.strokeStyle = accentCol === COLOR_A ? 'rgba(34, 211, 238, 0.28)' : 'rgba(245, 158, 11, 0.28)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(fx + pad, fy + pad + bLen); ctx.lineTo(fx + pad, fy + pad); ctx.lineTo(fx + pad + bLen, fy + pad);
+      ctx.moveTo(fx + fw - pad - bLen, fy + pad); ctx.lineTo(fx + fw - pad, fy + pad); ctx.lineTo(fx + fw - pad, fy + pad + bLen);
+      ctx.moveTo(fx + pad, fy + fh - pad - bLen); ctx.lineTo(fx + pad, fy + fh - pad); ctx.lineTo(fx + pad + bLen, fy + fh - pad);
+      ctx.moveTo(fx + fw - pad - bLen, fy + fh - pad); ctx.lineTo(fx + fw - pad, fy + fh - pad); ctx.lineTo(fx + fw - pad, fy + fh - pad - bLen);
+      ctx.stroke();
+    }
+    ctx.restore();
   };
 
   const drawSide = (wep, xOff, pw, col, sideSeed) => {
@@ -937,9 +1064,29 @@ function drawTargetSpreadSimulator(a, b) {
 
     const bounds = getStanceBounds(wep);
     const isSg = wep.pellets > 1;
-    const sgConeDeg = stance === 'ads' ? state.shotgunRings.ads : state.shotgunRings.hip;
+    const sgConeDeg = isAds ? state.shotgunRings.ads : state.shotgunRings.hip;
     const bx = xOff + Math.round(pw * 0.64);
     const bw = Math.max(115, xOff + pw - bx - 12);
+
+    // Real ROB RUN camera parameters for this weapon & stance
+    const isScopeActive = stance === 'ads_fp' && wep.can_fp_ads;
+    const isPistolNoScope = stance === 'ads_fp' && !wep.can_fp_ads;
+    const fovDeg = !isAds
+      ? CAMERA_PRESETS.hip.fov
+      : (isScopeActive ? wep.fp_fov : wep.tp_fov);
+    const camSetbackM = !isAds
+      ? CAMERA_PRESETS.hip.setbackM
+      : (isScopeActive ? CAMERA_PRESETS.fp.setbackM : CAMERA_PRESETS.tp.setbackM);
+    const camDist = Math.max(0.5, dist + camSetbackM);
+    const opticName = OPTIC_NAMES[wep.optic_sight] || 'Optic';
+
+    const fovTag = !isAds
+      ? `${CAMERA_PRESETS.hip.fov}° 3P HIPFIRE (+1.95m cam)`
+      : isScopeActive
+        ? `${wep.fp_fov}° ${wep.fp_fov <= 45 ? 'SCOPE' : 'OPTIC'} · ${opticName}`
+        : isPistolNoScope
+          ? `${wep.tp_fov}° 3P ADS · No Optic (+0.8m)`
+          : `${wep.tp_fov}° 3P ADS (+0.8m cam)`;
 
     // Exact aim coordinates in character-local meters (origin X=0 center, Y=0 ground under feet)
     const aimXM = state.cmpZone === 'head' ? poseCfg.headX : poseCfg.chestX;
@@ -956,6 +1103,21 @@ function drawTargetSpreadSimulator(a, b) {
     const rCapM = isSg
       ? Math.tan(((sgConeDeg + ((bounds.max - bounds.min) * 180) / Math.PI) * Math.PI) / 180) * dist
       : bounds.max * dist;
+
+    // Exact full-mag cumulative recoil path in target-plane meters (shot #1 fires at 0°, shot #N after N-1 kicks)
+    const recoilTrace = showRecoil ? getRecoilTrace(wep) : null;
+    const recoilPathM = showRecoil
+      ? Array.from({ length: wep.mag }, (_, i) => {
+          const rp = recoilTrace[Math.min(i, recoilTrace.length - 1)];
+          return {
+            shot: i + 1,
+            xM: aimXM + Math.tan((rp.x * Math.PI) / 180) * dist,
+            yM: aimYM + Math.tan((rp.y * Math.PI) / 180) * dist,
+            xDeg: rp.x,
+            yDeg: rp.y
+          };
+        })
+      : null;
 
     // Sample bullet impacts in pure world meters (identical hit rate in BOTH Target Zoom & In-Game FOV!)
     const rng = makeRng(state.spreadSeed * 9973 + sideSeed * 313 + Math.round(dist) * 17);
@@ -978,8 +1140,10 @@ function drawTargetSpreadSimulator(a, b) {
         dxM = Math.cos(ang) * r;
         dyM = Math.sin(ang) * r;
       }
-      const xM = aimXM + dxM;
-      const yM = aimYM - dyM; // screen +dy goes downward => world -Y
+      const baseX = (showRecoil && !isSg && recoilPathM) ? recoilPathM[i].xM : aimXM;
+      const baseY = (showRecoil && !isSg && recoilPathM) ? recoilPathM[i].yM : aimYM;
+      const xM = baseX + dxM;
+      const yM = baseY - dyM; // screen +dy goes downward => world -Y
       const inHead = Math.hypot(xM - poseCfg.headX, yM - poseCfg.headY) <= SERVER_HITBOX.headR;
       const inBody = !inHead && inCapsuleM(xM, yM, poseCfg.chestX, poseCfg.bodyTop, poseCfg.bodyBot, SERVER_HITBOX.bodyR);
       const inLegs = !inHead && !inBody && inCapsuleM(xM, yM, 0, poseCfg.legsTop, poseCfg.legsBot, SERVER_HITBOX.legsR);
@@ -989,7 +1153,10 @@ function drawTargetSpreadSimulator(a, b) {
       impacts.push({ xM, yM, isHit, inHead });
     }
 
-    // Helper: draw character sprite, optional server hitbox, spread rings, dots & crosshair inside a stage transform
+    const hasMagBloom = peakMagSpread > bounds.min * 1.005;
+    let recoilAboveInfo = null;
+
+    // Helper: draw character sprite, optional server hitbox, bullet impacts, exact spread circles & center aim point
     const drawScene = (pxPerM, originX, feetY, showDots, showHitbox, clipRect) => {
       ctx.save();
       if (clipRect) {
@@ -1025,7 +1192,7 @@ function drawTargetSpreadSimulator(a, b) {
       }
 
       // Optional ROB RUN exact 3-shape Server Hitbox overlay
-      if (showHitbox && pxPerM >= 16) {
+      if (showHitbox && pxPerM >= 14) {
         const headR = SERVER_HITBOX.headR * pxPerM;
         const bodyR = SERVER_HITBOX.bodyR * pxPerM;
         const legsR = SERVER_HITBOX.legsR * pxPerM;
@@ -1053,43 +1220,118 @@ function drawTargetSpreadSimulator(a, b) {
         ctx.restore();
       }
 
-      // Spread rings (adaptive halo so tiny cones in In-Game FOV never obscure distant silhouettes)
-      const drawCircle = (rM, stroke, dash, fill, lw) => {
-        const rPx = rM * pxPerM;
-        if (isFovView && rPx < 1.5) return;
-        const clampedR = Math.max(1.8, rPx);
+      // Exact bullet-spread circles (same solid 1st-shot + dashed max-mag reticle in BOTH Target Zoom & In-Game FOV)
+      const drawSpreadRing = (rM, minVisiblePx, stroke, dash, fill, lw, alpha = 1.0) => {
+        const rPx = Math.max(minVisiblePx, rM * pxPerM);
         ctx.save();
-        if (fill && (!isFovView || clampedR >= 6)) {
+        ctx.globalAlpha = alpha;
+        if (fill && rPx >= 3) {
           ctx.fillStyle = fill;
-          ctx.beginPath(); ctx.arc(aimPxX, aimPxY, clampedR, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(aimPxX, aimPxY, rPx, 0, Math.PI * 2); ctx.fill();
         }
         ctx.setLineDash(dash);
-        if (!isFovView || clampedR >= 10) {
-          ctx.strokeStyle = isFovView ? 'rgba(9, 14, 26, 0.55)' : 'rgba(9, 14, 26, 0.78)';
-          ctx.lineWidth = lw + (isFovView ? 1.2 : 2.0);
-          ctx.beginPath(); ctx.arc(aimPxX, aimPxY, clampedR, 0, Math.PI * 2); ctx.stroke();
-        }
+        ctx.strokeStyle = isFovView ? 'rgba(5, 10, 20, 0.68)' : 'rgba(9, 14, 26, 0.78)';
+        ctx.lineWidth = lw + (isFovView ? 1.1 : 2.0);
+        ctx.beginPath(); ctx.arc(aimPxX, aimPxY, rPx, 0, Math.PI * 2); ctx.stroke();
         ctx.strokeStyle = stroke;
-        ctx.globalAlpha = isFovView && clampedR < 8 ? 0.78 : 1.0;
-        ctx.lineWidth = isFovView && clampedR < 8 ? 1.0 : lw;
-        ctx.beginPath(); ctx.arc(aimPxX, aimPxY, clampedR, 0, Math.PI * 2); ctx.stroke();
+        ctx.lineWidth = lw;
+        ctx.beginPath(); ctx.arc(aimPxX, aimPxY, rPx, 0, Math.PI * 2); ctx.stroke();
         ctx.restore();
       };
 
-      const hasMagBloom = peakMagSpread > bounds.min * 1.005;
-      if (hasMagBloom) {
-        drawCircle(rMagMaxM, col, isFovView ? [3, 3] : [5, 4], col === COLOR_A ? 'rgba(34,211,238,0.08)' : 'rgba(245,158,11,0.08)', isFovView ? 1.2 : 1.6);
-      }
-      drawCircle(rMinM, col, [], hasMagBloom ? null : (col === COLOR_A ? 'rgba(34,211,238,0.08)' : 'rgba(245,158,11,0.08)'), isFovView ? 1.3 : 2.2);
+      const rMinPx = rMinM * pxPerM;
+      const rMaxPx = rMagMaxM * pxPerM;
+      const ringFill = col === COLOR_A ? 'rgba(34, 211, 238, 0.09)' : 'rgba(245, 158, 11, 0.09)';
 
-      // Bullet impact dots (in In-Game FOV, skip sub-3.5px clusters so distant player silhouettes stay unobstructed)
-      const fovConePx = Math.max(rMinM, rMagMaxM) * pxPerM;
-      if (showDots && (!isFovView || fovConePx >= 3.5)) {
+      if (hasMagBloom) {
+        drawSpreadRing(rMagMaxM, isFovView ? 2.6 : 1.8, col, rMaxPx < 12 ? [3, 2.5] : [5, 4], showRecoil ? null : ringFill, isFovView ? 1.35 : 1.6, showRecoil ? 0.34 : 1.0);
+      }
+
+      // Optional full-magazine recoil pattern trajectory curve + shot milestone labels
+      if (showRecoil && recoilPathM && recoilPathM.length > 1) {
+        ctx.save();
+        // Dark halo behind recoil polyline for high readability over sky & player
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = 'rgba(5, 10, 20, 0.78)';
+        ctx.lineWidth = isFovView ? 3.2 : 3.8;
+        ctx.beginPath();
+        recoilPathM.forEach((p, idx) => {
+          const px = toX(p.xM), py = toY(p.yM);
+          if (idx === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.stroke();
+
+        // Crisp colored recoil path
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = 0.90;
+        ctx.lineWidth = isFovView ? 1.65 : 2.0;
+        ctx.stroke();
+
+        // Count how many shots climbed above top of viewport
+        const topBound = clipRect ? clipRect.y + 4 : 4;
+        const botBound = clipRect ? clipRect.y + clipRect.h - 4 : h - 4;
+        const rightBound = clipRect ? clipRect.x + clipRect.w - 32 : w - 32;
+        let aboveCount = 0;
+        for (const p of recoilPathM) {
+          if (toY(p.yM) < topBound) aboveCount++;
+        }
+        if (aboveCount > 0) {
+          const lastPt = recoilPathM[recoilPathM.length - 1];
+          recoilAboveInfo = { aboveCount, maxDeg: lastPt.yDeg };
+        }
+
+        // Draw clean milestone nodes & non-overlapping #shot labels inside viewport
+        const total = recoilPathM.length;
+        const isMilestone = (s) => {
+          if (s === total) return true;
+          if (total <= 8) return s === 2 || s === 4 || s === 6;
+          if (total <= 18) return s === 2 || s === 5 || s === 10 || s === 15;
+          if (total <= 60) return s === 2 || s === 3 || s === 5 || s === 10 || s === 20 || s === 30 || s === 40 || s === 50;
+          return s === 5 || s === 10 || s === 25 || s === 50 || s === 100 || s === 150;
+        };
+
+        let lastLabelY = Infinity;
+        ctx.font = '700 9.5px ui-monospace, monospace';
+        ctx.globalAlpha = 1.0;
+        for (let i = 1; i < total; i++) {
+          const p = recoilPathM[i];
+          const px = toX(p.xM), py = toY(p.yM);
+          if (py < topBound + 10 || py > botBound) continue;
+          const major = isMilestone(p.shot);
+          if (major) {
+            ctx.fillStyle = col;
+            ctx.strokeStyle = '#050a14';
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(px, py, isFovView ? 2.8 : 3.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            if (Math.abs(py - lastLabelY) >= 13) {
+              const flipLeft = px > rightBound;
+              const lx = flipLeft ? px - 6 : px + 6;
+              ctx.textAlign = flipLeft ? 'right' : 'left';
+              ctx.strokeStyle = 'rgba(5, 10, 20, 0.92)';
+              ctx.lineWidth = 3.0;
+              ctx.strokeText(`#${p.shot}`, lx, py + 3);
+              ctx.fillStyle = '#f8fafc';
+              ctx.fillText(`#${p.shot}`, lx, py + 3);
+              lastLabelY = py;
+            }
+          }
+        }
+        ctx.restore();
+      }
+
+      // Bullet impact dots inside spread cone (or along climbing recoil pattern)
+      if (showDots) {
         const dotR = isFovView
-          ? Math.max(0.95, Math.min(2.4, pxPerM * 0.02))
+          ? Math.max(1.1, Math.min(2.6, pxPerM * 0.022))
           : (isSg ? 3.5 : nSamples > 60 ? 2.0 : 2.9);
         ctx.save();
-        if (isFovView && pxPerM < 28) ctx.globalAlpha = 0.65;
+        if (isFovView && !showRecoil && rMaxPx < 5) ctx.globalAlpha = 0.78;
         for (const pt of impacts) {
           ctx.fillStyle = pt.inHead ? '#fb7185' : pt.isHit ? '#34d399' : '#fbbf24';
           ctx.beginPath();
@@ -1104,29 +1346,15 @@ function drawTargetSpreadSimulator(a, b) {
         ctx.restore();
       }
 
-      // Center aim crosshair (open-center FPS reticle in In-Game FOV so distant targets stay 100% visible)
+      // Draw crisp 1st-shot solid ring above dots so exact 1st-shot area is always unmistakably clear
+      drawSpreadRing(rMinM, isFovView ? 1.5 : 1.8, col, [], hasMagBloom || showRecoil ? null : ringFill, isFovView ? 1.45 : 2.2);
+
+      // Clean center aim point (matches Target Zoom; pinpoint dot when FOV spread circle is tiny)
       ctx.save();
-      if (isFovView) {
-        const gap = Math.max(7, Math.min(14, Math.round(poseCfg.heightM * pxPerM * 0.36)));
-        const tick = 7;
-        const drawTicks = () => {
-          ctx.beginPath();
-          ctx.moveTo(aimPxX - gap - tick, aimPxY); ctx.lineTo(aimPxX - gap, aimPxY);
-          ctx.moveTo(aimPxX + gap, aimPxY); ctx.lineTo(aimPxX + gap + tick, aimPxY);
-          ctx.moveTo(aimPxX, aimPxY - gap - tick); ctx.lineTo(aimPxX, aimPxY - gap);
-          ctx.moveTo(aimPxX, aimPxY + gap); ctx.lineTo(aimPxX, aimPxY + gap + tick);
-          ctx.stroke();
-        };
-        ctx.strokeStyle = 'rgba(5, 10, 20, 0.72)';
-        ctx.lineWidth = 2.4;
-        drawTicks();
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.80)';
-        ctx.lineWidth = 1.05;
-        drawTicks();
-      } else {
-        const ch = 6;
+      if (!isFovView || rMinPx >= 7) {
+        const ch = isFovView ? 4 : 6;
         ctx.strokeStyle = 'rgba(5, 10, 20, 0.85)';
-        ctx.lineWidth = 2.8;
+        ctx.lineWidth = isFovView ? 2.2 : 2.8;
         ctx.beginPath();
         ctx.moveTo(aimPxX - ch - 1, aimPxY); ctx.lineTo(aimPxX + ch + 1, aimPxY);
         ctx.moveTo(aimPxX, aimPxY - ch - 1); ctx.lineTo(aimPxX, aimPxY + ch + 1);
@@ -1137,19 +1365,67 @@ function drawTargetSpreadSimulator(a, b) {
         ctx.moveTo(aimPxX - ch, aimPxY); ctx.lineTo(aimPxX + ch, aimPxY);
         ctx.moveTo(aimPxX, aimPxY - ch); ctx.lineTo(aimPxX, aimPxY + ch);
         ctx.stroke();
+      } else {
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = 'rgba(5, 10, 20, 0.85)';
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.arc(aimPxX, aimPxY, 1.25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
       }
       ctx.restore();
 
       ctx.restore();
     };
 
-    const fovDeg = stance === 'ads' ? (wep.can_fp_ads ? wep.fp_fov : wep.tp_fov) : DEFAULT_HIP_FOV;
-    const fovTag = stance === 'ads'
-      ? (wep.can_fp_ads ? `${wep.fp_fov}° FP ADS` : `${wep.tp_fov}° 3P ADS`)
-      : `${DEFAULT_HIP_FOV}° Hipfire`;
+    // Header
+    ctx.fillStyle = col;
+    ctx.font = '700 13px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${wep.name} (${wep.mag} rd)`, xOff + 14, 20);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '11px ui-monospace, monospace';
+    ctx.fillText(`${bounds.label} · ${dist} m · ${modelGrp.label} (${poseCfg.label}) · Aim: ${state.cmpZone === 'head' ? 'Head' : 'Chest'}`, xOff + 14, 35);
+
+    const hitPct = Math.round((hits / nSamples) * 100);
+    const hitCol = hitPct >= 85 ? '#34d399' : hitPct >= 55 ? '#fbbf24' : '#fb7185';
+    const peakSub = !hasMagBloom
+      ? 'Resets to min between shots'
+      : (magSim.hitsCapShot
+        ? `Hits ±${(rCapM * 100).toFixed(0)}cm cap on shot #${magSim.hitsCapShot}`
+        : `Empty @ ${wep.mag}rd (cap ±${(rCapM * 100).toFixed(0)}cm)`);
+    const hitCardLbl = isSg ? '8-PELLET HIT RATE' : `${wep.mag}-RD SERVER HIT RATE`;
+    const hitCardSub = showRecoil
+      ? (isSg
+        ? '1st-shell hitbox · recoil path shown'
+        : headHits > 0
+          ? `${headHits} head · ${hits - headHits} body (w/ recoil)`
+          : 'Uncontrolled spray (with recoil)')
+      : (headHits > 0 ? `${headHits} head · ${hits - headHits} body` : 'Exact server hitbox (no recoil)');
+    const firstCardLbl = isSg ? `${isAds ? 'ADS' : 'HIP'} PELLET RADIUS` : '1ST-SHOT SPREAD (SOLID)';
+    const firstCardSub = isSg ? `${sgConeDeg}° fixed pellet ring` : `${((Math.atan(bounds.min) * 180) / Math.PI).toFixed(2)}° cone radius`;
+    const maxCardLbl = `MAX CONE (${wep.mag}-RD MAG)`;
+
+    const drawCard = (cx, cy, cw, ch, lbl, val, vCol, sub) => {
+      ctx.fillStyle = '#111827';
+      ctx.strokeStyle = '#263348';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.roundRect(cx, cy, cw, ch, 7); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '600 9.5px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(lbl, cx + 9, cy + 15);
+      ctx.fillStyle = vCol;
+      ctx.font = '700 14.5px ui-monospace, monospace';
+      ctx.fillText(val, cx + 9, cy + 34);
+      ctx.fillStyle = '#64748b';
+      ctx.font = '9.5px system-ui, sans-serif';
+      ctx.fillText(sub, cx + 9, cy + 48);
+    };
 
     if (!isFovView) {
-      // ===== MODE 1: TARGET ZOOM (Fixed 148 px/m orthographic stage) =====
+      // ===== MODE 1: TARGET ZOOM (Fixed 148 px/m orthographic stage + right stat column) =====
       const pxPerM = 148;
       const feetY = 324;
       const originX = xOff + Math.round(pw * 0.33);
@@ -1179,6 +1455,21 @@ function drawTargetSpreadSimulator(a, b) {
 
       drawScene(pxPerM, originX, feetY, true, state.spreadShowHitbox, { x: xOff + 4, y: 40, w: bx - xOff - 8, h: h - 42 });
 
+      // Pill if uncontrolled recoil climbs above Target Zoom frame (tucked top-left away from head & climb line)
+      if (recoilAboveInfo) {
+        const pillTxt = `↑ ${recoilAboveInfo.aboveCount} above (+${recoilAboveInfo.maxDeg.toFixed(1)}°)`;
+        ctx.font = '600 9.5px ui-monospace, monospace';
+        const pillW = ctx.measureText(pillTxt).width + 12;
+        const pillX = xOff + 10;
+        ctx.fillStyle = 'rgba(9, 14, 26, 0.88)';
+        ctx.strokeStyle = col === COLOR_A ? 'rgba(34, 211, 238, 0.45)' : 'rgba(245, 158, 11, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.roundRect(pillX, 44, pillW, 17, 4); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = col;
+        ctx.textAlign = 'left';
+        ctx.fillText(pillTxt, pillX + 6, 55.5);
+      }
+
       // 20 cm ruler bar at bottom-left
       ctx.strokeStyle = '#64748b';
       ctx.beginPath();
@@ -1190,32 +1481,40 @@ function drawTargetSpreadSimulator(a, b) {
       ctx.font = '10px ui-monospace, monospace';
       ctx.textAlign = 'left';
       ctx.fillText('20 cm', xOff + 18 + step20, h - 11);
+
+      // Right-side stat column
+      drawCard(bx, 52, bw, 58, hitCardLbl, `${hitPct}% (${hits}/${nSamples})`, hitCol, hitCardSub);
+      drawCard(bx, 120, bw, 58, firstCardLbl, `±${(rMinM * 100).toFixed(1)} cm`, col, firstCardSub);
+      drawCard(bx, 188, bw, 58, maxCardLbl, `±${(rMagMaxM * 100).toFixed(1)} cm`, '#f8fafc', peakSub);
+
+      ctx.font = '10px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#34d399'; ctx.fillText('● Body Hit', bx + 2, 268);
+      ctx.fillStyle = '#fb7185'; ctx.fillText('● Head Hit', bx + 64, 268);
+      ctx.fillStyle = '#fbbf24'; ctx.fillText('● Miss (outside hitbox)', bx + 2, 284);
+      ctx.fillStyle = '#64748b'; ctx.fillText(showRecoil ? `Line = Recoil (+${wep.recoil_sum_y_deg.toFixed(1)}°)` : (hasMagBloom ? `Dashed = Max (${wep.mag}-rd mag)` : `Solid = Exact (${wep.mag}-rd mag)`), bx + 2, 300);
+      ctx.fillStyle = '#64748b'; ctx.fillText('Hitbox: 29cm Head · 52cm Body', bx + 2, 316);
     } else {
-      // ===== MODE 2: IN-GAME FOV (Exact 16:9 perspective camera using weapon's real FOV!) =====
-      const stageX = xOff + 14;
-      const stageW = Math.max(160, bx - stageX - 12);
-      const stageTop = 58;
-      const stageBot = h - 34;
-      const stageH = stageBot - stageTop;
-      const frameW = Math.min(stageW, Math.round(stageH * (16 / 9)));
-      const frameH = Math.round(frameW * (9 / 16));
-      const frameX = stageX + Math.round((stageW - frameW) / 2);
-      const frameY = stageTop + Math.round((stageH - frameH) / 2);
+      // ===== MODE 2: IN-GAME FOV (Full-width big 16:9 camera viewport + horizontal stat strip below) =====
+      const frameX = xOff + 14;
+      const frameW = Math.max(200, pw - 28);
+      const frameH = Math.min(h - 148, Math.round(frameW * (9 / 16)));
+      const frameY = 58;
       const frameCX = frameX + frameW / 2;
       const frameCY = frameY + frameH / 2;
 
-      const visHeightM = 2 * dist * Math.tan((fovDeg * Math.PI) / 360);
+      // Exact perspective projection using real camera-to-target distance (includes +2.0m Hip / +0.8m 3P ADS setback!)
+      const visHeightM = 2 * camDist * Math.tan((fovDeg * Math.PI) / 360);
       const pxPerM = frameH / visHeightM;
       const screenPct = (poseCfg.heightM / visHeightM) * 100;
       const px1080 = Math.round((poseCfg.heightM / visHeightM) * 1080);
 
-      // Draw 16:9 viewport sky/ground backdrop + perspective lane guides
+      // Draw 16:9 viewport backdrop + perspective street + enemy + exact spread circles + 3P/Optic framing
       ctx.save();
       ctx.beginPath();
-      ctx.roundRect(frameX, frameY, frameW, frameH, 6);
+      ctx.roundRect(frameX, frameY, frameW, frameH, 7);
       ctx.clip();
 
-      // Sky gradient (above horizon) & asphalt ground gradient (below horizon) with crisp horizon contrast
       const skyGrad = ctx.createLinearGradient(0, frameY, 0, frameCY);
       skyGrad.addColorStop(0, '#101d34');
       skyGrad.addColorStop(1, '#243a59');
@@ -1228,14 +1527,14 @@ function drawTargetSpreadSimulator(a, b) {
       ctx.fillStyle = gndGrad;
       ctx.fillRect(frameX, frameCY, frameW, frameH / 2);
 
-      // Subtle horizon line + perspective ground lines radiating from center
+      // Crisp horizon line + perspective ground lines
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.36)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(frameX, frameCY); ctx.lineTo(frameX + frameW, frameCY);
       ctx.stroke();
 
-      ctx.strokeStyle = 'rgba(71, 85, 105, 0.22)';
+      ctx.strokeStyle = 'rgba(71, 85, 105, 0.24)';
       for (const offsetM of [-4, -2, -1, 1, 2, 4]) {
         const bxLine = frameCX + offsetM * (frameH / (2 * 2.5 * Math.tan((fovDeg * Math.PI) / 360)));
         ctx.beginPath();
@@ -1244,11 +1543,11 @@ function drawTargetSpreadSimulator(a, b) {
         ctx.stroke();
       }
 
-      // Position character so aim point (Head or Chest) sits dead center at crosshair (frameCX, frameCY)
+      // Position enemy so aim point sits dead center at (frameCX, frameCY)
       const originX = frameCX - aimXM * pxPerM;
       const feetY = frameCY + aimYM * pxPerM;
 
-      // Subtle shadow oval under feet on the street
+      // Ground shadow under enemy feet
       if (feetY > frameCY && feetY < frameY + frameH + 20) {
         ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
         ctx.beginPath();
@@ -1256,28 +1555,61 @@ function drawTargetSpreadSimulator(a, b) {
         ctx.fill();
       }
 
-      // Subtle distance tick marks on left/right of sight frame
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
-      ctx.beginPath();
-      ctx.moveTo(frameX + 8, frameCY); ctx.lineTo(frameX + 20, frameCY);
-      ctx.moveTo(frameX + frameW - 20, frameCY); ctx.lineTo(frameX + frameW - 8, frameCY);
-      ctx.moveTo(frameCX, frameY + 8); ctx.lineTo(frameCX, frameY + 18);
-      ctx.moveTo(frameCX, frameY + frameH - 18); ctx.lineTo(frameCX, frameY + frameH - 8);
-      ctx.stroke();
-
+      // Enemy 3D sprite + optional server hitbox + bullet impacts + exact spread circles
       drawScene(pxPerM, originX, feetY, true, state.spreadShowHitbox, { x: frameX, y: frameY, w: frameW, h: frameH });
+
+      // Foreground camera-mode cue: authentic 3P over-shoulder silhouette OR FP Scope/Optic housing
+      if (isScopeActive) {
+        drawOpticOverlay(frameX, frameY, frameW, frameH, fovDeg, col);
+      } else {
+        drawThirdPersonShoulder(frameX, frameY, frameW, frameH, !isAds);
+      }
+
+      // Pill if uncontrolled recoil climbs above the 16:9 viewport (tucked top-right away from center climb line)
+      if (recoilAboveInfo) {
+        const pillTxt = `↑ ${recoilAboveInfo.aboveCount} shots above view (+${recoilAboveInfo.maxDeg.toFixed(1)}°)`;
+        ctx.font = '600 9.5px ui-monospace, monospace';
+        const pillW = ctx.measureText(pillTxt).width + 12;
+        const pillX = frameX + frameW - pillW - 8;
+        ctx.fillStyle = 'rgba(9, 14, 26, 0.88)';
+        ctx.strokeStyle = col === COLOR_A ? 'rgba(34, 211, 238, 0.45)' : 'rgba(245, 158, 11, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.roundRect(pillX, frameY + 8, pillW, 17, 4); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = col;
+        ctx.textAlign = 'left';
+        ctx.fillText(pillTxt, pillX + 6, frameY + 19.5);
+      }
+
+      // Subtle in-frame bottom-left camera badge
+      const camBadge = isScopeActive
+        ? (fovDeg <= 45 ? `TELESCOPIC SCOPE · ${fovDeg}° · EYE CAM` : `OPTIC SIGHT · ${fovDeg}° · EYE CAM`)
+        : !isAds
+          ? `3P HIPFIRE · 60° · CAM ${camDist.toFixed(1)}m`
+          : isPistolNoScope
+            ? `3P ADS ONLY (NO OPTIC) · ${fovDeg}° · CAM ${camDist.toFixed(1)}m`
+            : `3P OVER-SHOULDER · ${fovDeg}° · CAM ${camDist.toFixed(1)}m`;
+      ctx.font = '600 9.5px ui-monospace, monospace';
+      const badgeW = ctx.measureText(camBadge).width + 12;
+      ctx.fillStyle = 'rgba(9, 14, 26, 0.72)';
+      ctx.beginPath();
+      ctx.roundRect(frameX + 8, frameY + frameH - 22, badgeW, 16, 4);
+      ctx.fill();
+      ctx.fillStyle = isPistolNoScope ? '#fbbf24' : '#cbd5e1';
+      ctx.textAlign = 'left';
+      ctx.fillText(camBadge, frameX + 14, frameY + frameH - 11);
+
       ctx.restore();
 
       // 16:9 monitor bezel border
-      ctx.strokeStyle = col === COLOR_A ? 'rgba(34, 211, 238, 0.45)' : 'rgba(245, 158, 11, 0.45)';
+      ctx.strokeStyle = col === COLOR_A ? 'rgba(34, 211, 238, 0.48)' : 'rgba(245, 158, 11, 0.48)';
       ctx.lineWidth = 1.25;
       ctx.beginPath();
-      ctx.roundRect(frameX, frameY, frameW, frameH, 6);
+      ctx.roundRect(frameX, frameY, frameW, frameH, 7);
       ctx.stroke();
 
-      // Caption above & below 16:9 frame
-      ctx.font = '600 10px ui-monospace, monospace';
-      ctx.fillStyle = col;
+      // Caption bar directly above the big 16:9 frame
+      ctx.font = '600 10.5px ui-monospace, monospace';
+      ctx.fillStyle = isPistolNoScope ? '#fbbf24' : col;
       ctx.textAlign = 'left';
       ctx.fillText(`16:9 VIEW · ${fovTag}`, frameX + 2, frameY - 6);
       ctx.fillStyle = '#cbd5e1';
@@ -1285,61 +1617,32 @@ function drawTargetSpreadSimulator(a, b) {
       const pctStr = screenPct >= 10 ? `${screenPct.toFixed(0)}%` : `${screenPct.toFixed(1)}%`;
       ctx.fillText(`Target: ${pctStr} H (${px1080}px @1080p)`, frameX + frameW - 2, frameY - 6);
 
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '10.5px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(getDistanceContextLabel(dist), frameCX, frameY + frameH + 16);
-    }
+      // 3 compact horizontal stat cards directly beneath the 16:9 viewport
+      const statY = frameY + frameH + 10;
+      const cardGap = 8;
+      const cardW = (frameW - cardGap * 2) / 3;
+      const cardH = 54;
+      drawCard(frameX, statY, cardW, cardH, hitCardLbl, `${hitPct}% (${hits}/${nSamples})`, hitCol, hitCardSub);
+      drawCard(frameX + cardW + cardGap, statY, cardW, cardH, firstCardLbl, `±${(rMinM * 100).toFixed(1)} cm`, col, firstCardSub);
+      drawCard(frameX + (cardW + cardGap) * 2, statY, cardW, cardH, maxCardLbl, `±${(rMagMaxM * 100).toFixed(1)} cm`, '#f8fafc', peakSub);
 
-    // Header
-    ctx.fillStyle = col;
-    ctx.font = '700 13px system-ui, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillText(`${wep.name} (${wep.mag} rd)`, xOff + 14, 21);
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '11px ui-monospace, monospace';
-    ctx.fillText(`${bounds.label} · ${dist} m · ${modelGrp.label} (${poseCfg.label}) · Aim: ${state.cmpZone === 'head' ? 'Head' : 'Chest'}`, xOff + 14, 36);
-
-    // Right-side clean stat panel inside each half
-    const hitPct = Math.round((hits / nSamples) * 100);
-    const hitCol = hitPct >= 85 ? '#34d399' : hitPct >= 55 ? '#fbbf24' : '#fb7185';
-
-    const drawStatCard = (y, lbl, val, vCol, sub) => {
-      ctx.fillStyle = '#111827';
-      ctx.strokeStyle = '#263348';
-      ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.roundRect(bx, y, bw, 58, 7); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '600 10px system-ui, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText(lbl, bx + 9, y + 16);
-      ctx.fillStyle = vCol;
-      ctx.font = '700 15px ui-monospace, monospace';
-      ctx.fillText(val, bx + 9, y + 36);
-      ctx.fillStyle = '#64748b';
+      // Clean 1-line legend strip below the 3 stat cards
+      const legY = statY + cardH + 16;
       ctx.font = '10px system-ui, sans-serif';
-      ctx.fillText(sub, bx + 9, y + 51);
-    };
-
-    const hasMagBloom = peakMagSpread > bounds.min * 1.005;
-    const peakSub = !hasMagBloom
-      ? `Resets to min between shots`
-      : (magSim.hitsCapShot
-        ? `Hits ±${(rCapM * 100).toFixed(0)}cm cap on shot #${magSim.hitsCapShot}`
-        : `Empty @ ${wep.mag}rd (cap ±${(rCapM * 100).toFixed(0)}cm)`);
-
-    drawStatCard(52, isSg ? '8-PELLET SERVER HIT RATE' : `${wep.mag}-RD SERVER HIT RATE`, `${hitPct}% (${hits}/${nSamples})`, hitCol, headHits > 0 ? `${headHits} head · ${hits - headHits} body` : 'Exact server hitbox (no recoil)');
-    drawStatCard(120, isSg ? `${stance === 'ads' ? 'ADS' : 'HIP'} PELLET RADIUS` : '1ST-SHOT SPREAD (SOLID)', `±${(rMinM * 100).toFixed(1)} cm`, col, isSg ? `${sgConeDeg}° fixed pellet ring` : `${((Math.atan(bounds.min) * 180) / Math.PI).toFixed(2)}° cone radius`);
-    drawStatCard(188, `MAX CONE (${wep.mag}-RD MAG)`, `±${(rMagMaxM * 100).toFixed(1)} cm`, '#f8fafc', peakSub);
-
-    // Mini legend at bottom right
-    ctx.font = '10px system-ui, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#34d399'; ctx.fillText('● Body Hit', bx + 2, 268);
-    ctx.fillStyle = '#fb7185'; ctx.fillText('● Head Hit', bx + 64, 268);
-    ctx.fillStyle = '#fbbf24'; ctx.fillText('● Miss (outside hitbox)', bx + 2, 284);
-    ctx.fillStyle = '#64748b'; ctx.fillText(hasMagBloom ? `Dashed = Max (${wep.mag}-rd mag)` : `Solid = Exact (${wep.mag}-rd mag)`, bx + 2, 300);
-    ctx.fillStyle = '#64748b'; ctx.fillText(isFovView ? `Camera: ${fovTag}` : 'Hitbox: 29cm Head · 52cm Body', bx + 2, 316);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#34d399'; ctx.fillText('● Body', frameX + 2, legY);
+      ctx.fillStyle = '#fb7185'; ctx.fillText('● Head', frameX + 48, legY);
+      ctx.fillStyle = '#fbbf24'; ctx.fillText('● Miss', frameX + 96, legY);
+      ctx.fillStyle = '#64748b';
+      ctx.textAlign = 'right';
+      ctx.fillText(
+        showRecoil
+          ? `Line = Recoil Pattern (+${wep.recoil_sum_y_deg.toFixed(1)}°) · Solid = 1st Shot`
+          : (hasMagBloom ? `Solid = 1st Shot · Dashed = Max (${wep.mag}-rd mag)` : `Solid = Exact (${wep.mag}-rd mag)`),
+        frameX + frameW - 2,
+        legY
+      );
+    }
 
     ctx.restore();
   };
