@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ROB RUN — Hidden Stats &amp; Mechanics DB (v0.7.0)</title>
   <meta name="description" content="Open-source database of hidden weapon stats, recoil patterns, 20Hz spread, armor TTK, vehicle physics, and driving augmentation bonuses for ROB RUN." />
-  <link rel="stylesheet" href="./styles.css?v=4" />
+  <link rel="stylesheet" href="./styles.css?v=5" />
 </head>
 <body>
   <header class="topbar">
@@ -111,6 +111,14 @@
               <button type="button" data-zone="head">Headshots</button>
             </div>
           </div>
+
+          <div class="slider-group">
+            <label>Mid-Fight Reload</label>
+            <label class="toggle-check" title="Use MinReloadCastTime (reload-cancel window) instead of full reload animation when a kill exceeds 1 magazine">
+              <input type="checkbox" id="cmp-reload-cancel" />
+              <span>Reload Cancel</span>
+            </label>
+          </div>
         </div>
       </div>
 
@@ -119,8 +127,8 @@
       <div class="card">
         <div class="card-head">
           <div>
-            <h3>Target Spread Cone &amp; 30-Shot Dispersion @ <span id="vis-dist-title" class="mono">25 m</span></h3>
-            <p class="hint">True centimeter scale on a 1.8 m silhouette (46 cm torso · 22 cm head). Solid ring = 1st-shot spread · Dashed ring = max spread cap · Dots = exact 20 Hz sustained-fire sample.</p>
+            <h3>Target Spread Cone &amp; Full-Mag Dispersion @ <span id="vis-dist-title" class="mono">25 m</span></h3>
+            <p class="hint">True centimeter scale on a 1.8 m silhouette (46 cm torso · 22 cm head). Solid ring = 1st-shot spread · Dashed ring = max spread reached across the weapon's magazine (exact 20 Hz sim) · Dots = simulated magazine shots.</p>
           </div>
           <div class="head-controls">
             <div class="segmented segmented-sm" id="spread-stance">
@@ -128,7 +136,7 @@
               <button type="button" data-stance="hip_stand">Hip (Still)</button>
               <button type="button" data-stance="hip_move">Hip (Moving)</button>
             </div>
-            <button type="button" class="btn btn-sm btn-accent" id="spread-reroll-btn">↻ Re-Roll 30 Shots</button>
+            <button type="button" class="btn btn-sm btn-accent" id="spread-reroll-btn">↻ Re-Roll Mag Shots</button>
           </div>
         </div>
         <div class="canvas-box">
@@ -148,8 +156,8 @@
         <div class="card">
           <div class="card-head">
             <div>
-              <h3>30-Shot Recoil Pattern Overlay</h3>
-              <p class="hint">Hover any shot for exact degrees. Dots mark shots 10, 20, 30.</p>
+              <h3>Full-Magazine Recoil Pattern Overlay</h3>
+              <p class="hint">Exact per-shot recoil limited to each weapon's magazine size. Hover any shot for exact degrees.</p>
             </div>
           </div>
           <div class="canvas-box">
@@ -162,7 +170,7 @@
           <div class="card-head">
             <div>
               <h3>Range Performance Curve</h3>
-              <p class="hint">Hover for exact values · Click chart to jump Distance slider.</p>
+              <p class="hint">TTK includes mid-fight reloads when shots-to-kill exceed mag size · Click chart to jump Distance.</p>
             </div>
             <div class="head-controls">
               <div class="segmented segmented-sm" id="falloff-zoom">
@@ -185,8 +193,8 @@
       <div class="card">
         <div class="card-head">
           <div>
-            <h3 id="spread-title">ADS Spread Bloom (Exact 20 Hz Simulation)</h3>
-            <p class="hint" id="spread-subtitle">Hover over time for exact ±cm spread radius at the selected distance. Zero movement penalty while ADS.</p>
+            <h3 id="spread-title">ADS Spread Bloom (Exact 20 Hz · Magazine-Bounded)</h3>
+            <p class="hint" id="spread-subtitle">Hover over time for exact ±cm spread radius at the selected distance. Fires up to each weapon's magazine size, then decays once empty. Zero movement penalty while ADS.</p>
           </div>
         </div>
         <div class="canvas-box">
@@ -419,6 +427,6 @@
     </div>
   </footer>
 
-  <script type="module" src="./app.js?v=4"></script>
+  <script type="module" src="./app.js?v=5"></script>
 </body>
 </html>

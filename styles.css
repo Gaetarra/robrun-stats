@@ -580,7 +580,7 @@ input[type="search"]:focus, select:focus {
 
 .compare-sliders {
   display: grid;
-  grid-template-columns: 1.4fr 1fr auto;
+  grid-template-columns: 1.2fr 1fr auto auto;
   gap: 16px;
   align-items: end;
   padding-top: 14px;
@@ -643,6 +643,7 @@ input[type="range"] {
 .stat-box .val { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
 .stat-box.win .val { color: var(--emerald); }
 .stat-box .note { font-size: 11px; color: var(--text-faint); }
+.stat-box .note-warn { color: var(--rose); font-weight: 600; }
 
 /* Comparison Bars */
 .compare-bars {

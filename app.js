@@ -34,6 +34,7 @@ const state = {
   cmpDist: 25,
   cmpArmorId: 'armor_3',
   cmpZone: 'body',
+  cmpReloadCancel: false,
   falloffMode: 'ttk',
   falloffZoom: 60,
   spreadStance: 'ads',
@@ -136,9 +137,11 @@ function getDamageAtDistance(w, dist) {
   return w.min_dmg;
 }
 
-function simulateKill(w, dist, armorTier, zone) {
+function simulateKill(w, dist, armorTier, zone, useReloadCancel = state.cmpReloadCancel) {
   const baseBody = getDamageAtDistance(w, dist);
-  if (baseBody <= 0) return { dmg: 0, stk: Infinity, ttkMs: Infinity, dps: 0, effDmg: 0 };
+  if (baseBody <= 0) {
+    return { dmg: 0, stk: Infinity, ttkMs: Infinity, pureFireMs: Infinity, reloads: 0, reloadMs: 0, reloadedShells: 0, dps: 0, effDmg: 0 };
+  }
 
   const bodyShot = baseBody;
   const headShot = baseBody * w.hs_mult;
@@ -166,10 +169,46 @@ function simulateKill(w, dist, armorTier, zone) {
     }
   }
 
-  const ttkMs = shots <= 1 ? 0 : Math.round((shots - 1) * w.shot_cd_ms);
+  const mag = Math.max(1, w.mag);
+  const reloads = shots > mag ? Math.floor((shots - 1) / mag) : 0;
+  let reloadMs = 0;
+  let reloadedShells = 0;
+  if (reloads > 0) {
+    if (w.single_bullet_reload) {
+      reloadedShells = shots - mag;
+      reloadMs = reloads * w.reload_pre_ms + reloadedShells * w.reload_cast_ms;
+    } else {
+      const singleReload = useReloadCancel ? w.min_reload_ms : w.reload_cast_ms;
+      reloadMs = reloads * singleReload;
+    }
+  }
+
+  const pureFireMs = shots <= 1 ? 0 : Math.round((shots - 1) * w.shot_cd_ms);
+  const ttkMs = shots <= 1 ? 0 : Math.round((shots - 1 - reloads) * w.shot_cd_ms + reloadMs);
   const avgShot = zone === 'head' ? headShot : zone === 'body' ? bodyShot : (bodyShot + headShot) / 2;
   const dps = avgShot * (w.rpm / 60);
-  return { dmg: baseBody, effDmg: avgShot, stk: shots, ttkMs, dps };
+  return { dmg: baseBody, effDmg: avgShot, stk: shots, ttkMs, pureFireMs, reloads, reloadMs, reloadedShells, dps };
+}
+
+// Simulate exact 20 Hz spread across one full magazine (w.mag shots)
+function simulateMagSpread20Hz(w, minSpread, maxSpread) {
+  const cdSec = w.shot_cd_ms / 1000;
+  let cur = minSpread;
+  let peakSpread = minSpread;
+  let tickRem = 0;
+  const shots = [];
+
+  for (let i = 0; i < w.mag; i++) {
+    peakSpread = Math.max(peakSpread, cur);
+    shots.push({ i, t: i * cdSec, spread: cur });
+    cur = Math.min(maxSpread, cur + w.shot_inc);
+    tickRem += cdSec;
+    while (tickRem >= 0.05 - 1e-9) {
+      cur = Math.max(minSpread, cur - w.tick_dec);
+      tickRem -= 0.05;
+    }
+  }
+  return { shots, peakSpread, magEmptySec: Math.max(0, w.mag - 1) * cdSec };
 }
 
 function simulateSpread20Hz(w, maxSec = 2.0) {
@@ -177,20 +216,31 @@ function simulateSpread20Hz(w, maxSec = 2.0) {
   const cd = w.shot_cd_ms / 1000;
   let s = w.ads_spread_min;
   let nextShot = 0;
+  let nextTick = dt;
+  let fired = 0;
+  let peakSpread = s;
   const pts = [{ t: 0, s }];
-  const nSteps = Math.ceil(maxSec / dt);
 
-  for (let i = 0; i <= nSteps; i++) {
-    const t = i * dt;
-    while (nextShot <= t + 1e-6) {
+  while (true) {
+    const canShoot = fired < w.mag && nextShot <= maxSec + 1e-6;
+    const canTick = nextTick <= maxSec + 1e-6;
+    if (!canShoot && !canTick) break;
+
+    if (canShoot && (!canTick || nextShot < nextTick - 1e-9)) {
       pts.push({ t: nextShot, s });
+      peakSpread = Math.max(peakSpread, s);
       s = Math.min(w.ads_spread_max, s + w.shot_inc);
+      pts.push({ t: nextShot, s });
+      fired++;
       nextShot += cd;
+    } else {
+      s = Math.max(w.ads_spread_min, s - w.tick_dec);
+      pts.push({ t: nextTick, s });
+      nextTick += dt;
     }
-    s = Math.max(w.ads_spread_min, s - w.tick_dec);
-    pts.push({ t: t + dt, s });
   }
-  return pts;
+  const magEmptySec = Math.max(0, w.mag - 1) * cd;
+  return { pts, peakSpread, magEmptySec };
 }
 
 function sampleTraceY(pts, tVal, xKey = 't', yKey = 's') {
@@ -384,6 +434,11 @@ function setupCompareTab() {
     renderCompareTab();
   });
 
+  document.getElementById('cmp-reload-cancel').addEventListener('change', e => {
+    state.cmpReloadCancel = e.target.checked;
+    renderCompareTab();
+  });
+
   document.getElementById('falloff-mode').addEventListener('click', e => {
     const btn = e.target.closest('button');
     if (!btn) return;
@@ -459,6 +514,18 @@ function renderCompareTab() {
     const otherAdsTtk = otherSim.ttkMs + otherW.ads_in_ms;
     const spreadCm = w.ads_spread_min * state.cmpDist * 100;
     const otherSpreadCm = otherW.ads_spread_min * state.cmpDist * 100;
+    const ttkNote = !Number.isFinite(sim.stk)
+      ? 'Out of range'
+      : sim.reloads > 0
+        ? `<span class="note-warn">${sim.stk} sh · +${w.single_bullet_reload ? `${sim.reloadedShells}sh` : `${sim.reloads}R`} reload (+${sim.reloadMs} ms)</span>`
+        : `${sim.stk} shots to kill (1 mag)`;
+    const climbCount = Math.min(10, w.mag);
+    const climbTrace = getRecoilTrace(w);
+    const climbVal = climbTrace[Math.min(climbCount, climbTrace.length - 1)]?.y ?? w.recoil_f10_sum_y;
+    const otherClimbTrace = getRecoilTrace(otherW);
+    const otherClimbVal = otherClimbTrace[Math.min(Math.min(10, otherW.mag), otherClimbTrace.length - 1)]?.y ?? otherW.recoil_f10_sum_y;
+    const getRelMs = (x) => x.single_bullet_reload ? x.reload_pre_ms + x.reload_cast_ms : (state.cmpReloadCancel ? x.min_reload_ms : x.reload_cast_ms);
+    const relWin = getRelMs(w) < getRelMs(otherW);
     return `
       <div class="summary-card ${side === 'b' ? 'side-b' : ''}">
         <div class="summary-head">
@@ -470,33 +537,33 @@ function renderCompareTab() {
         </div>
         <div class="stat-grid">
           <div class="stat-box ${sim.ttkMs < otherSim.ttkMs ? 'win' : ''}">
-            <div class="lbl">Pure TTK</div>
+            <div class="lbl">TTK${sim.reloads > 0 ? ' (incl. Reload)' : ''}</div>
             <div class="val">${Number.isFinite(sim.ttkMs) ? sim.ttkMs + ' ms' : 'OOR'}</div>
-            <div class="note">${Number.isFinite(sim.stk) ? sim.stk + ' shots to kill' : 'Out of range'}</div>
+            <div class="note">${ttkNote}</div>
           </div>
           <div class="stat-box ${adsTtk < otherAdsTtk ? 'win' : ''}">
             <div class="lbl">ADS + TTK</div>
             <div class="val">${Number.isFinite(adsTtk) ? adsTtk + ' ms' : 'OOR'}</div>
-            <div class="note">ADS in: ${w.ads_in_ms} ms</div>
+            <div class="note">ADS in: ${w.ads_in_ms} ms${sim.reloads > 0 ? ' · incl. reload' : ''}</div>
           </div>
           <div class="stat-box ${sim.dps > otherSim.dps ? 'win' : ''}">
             <div class="lbl">DPS @ ${state.cmpDist}m</div>
             <div class="val">${sim.dps.toFixed(0)}</div>
             <div class="note">${sim.effDmg.toFixed(1)} avg dmg/shot</div>
           </div>
-          <div class="stat-box ${w.min_reload_ms < otherW.min_reload_ms ? 'win' : ''}">
-            <div class="lbl">Reload Cancel</div>
-            <div class="val">${w.single_bullet_reload ? w.reload_cast_ms + ' ms' : w.min_reload_ms + ' ms'}</div>
-            <div class="note">${w.single_bullet_reload ? 'per shell (+' + w.reload_pre_ms + 'ms)' : 'Full ' + w.reload_cast_ms + ' ms'}</div>
+          <div class="stat-box ${relWin ? 'win' : ''}">
+            <div class="lbl">Reload${state.cmpReloadCancel && !w.single_bullet_reload ? ' (Cancel)' : ''}</div>
+            <div class="val">${w.single_bullet_reload ? w.reload_cast_ms + ' ms' : (state.cmpReloadCancel ? w.min_reload_ms : w.reload_cast_ms) + ' ms'}</div>
+            <div class="note">${w.single_bullet_reload ? 'per shell (+' + w.reload_pre_ms + 'ms pre)' : (state.cmpReloadCancel ? 'Full ' + w.reload_cast_ms + ' ms' : 'Cancel ' + w.min_reload_ms + ' ms')}</div>
           </div>
           <div class="stat-box ${spreadCm < otherSpreadCm ? 'win' : ''}">
             <div class="lbl">1st-Shot ADS Spread</div>
             <div class="val">±${spreadCm.toFixed(1)} cm</div>
             <div class="note">at ${state.cmpDist} m (${w.ads_min_deg.toFixed(2)}°)</div>
           </div>
-          <div class="stat-box ${w.recoil_f10_sum_y < otherW.recoil_f10_sum_y ? 'win' : ''}">
-            <div class="lbl">10-Shot Climb</div>
-            <div class="val">${w.recoil_f10_sum_y.toFixed(1)}°</div>
+          <div class="stat-box ${climbVal < otherClimbVal ? 'win' : ''}">
+            <div class="lbl">${climbCount}-Shot Climb</div>
+            <div class="val">${climbVal.toFixed(1)}°</div>
             <div class="note">${w.recoil_f10_vert_dps.toFixed(1)}°/s V · ${w.recoil_f10_horiz_dps.toFixed(1)}°/s H</div>
           </div>
         </div>
@@ -507,13 +574,21 @@ function renderCompareTab() {
   document.getElementById('cmp-summary-cards').innerHTML =
     renderCard(a, simA, simB, b, 'a') + renderCard(b, simB, simA, a, 'b');
 
+  const magPeakA = simulateMagSpread20Hz(a, a.ads_spread_min, a.ads_spread_max).peakSpread * Math.max(1, state.cmpDist) * 100;
+  const magPeakB = simulateMagSpread20Hz(b, b.ads_spread_min, b.ads_spread_max).peakSpread * Math.max(1, state.cmpDist) * 100;
+  const fmtTtkBar = (s) => Number.isFinite(s.ttkMs)
+    ? `${s.ttkMs} ms${s.reloads > 0 ? ` (+${s.reloads}R)` : ''}`
+    : 'OOR';
+
+  const relTimeA = a.single_bullet_reload ? a.reload_pre_ms + a.reload_cast_ms : (state.cmpReloadCancel ? a.min_reload_ms : a.reload_cast_ms);
+  const relTimeB = b.single_bullet_reload ? b.reload_pre_ms + b.reload_cast_ms : (state.cmpReloadCancel ? b.min_reload_ms : b.reload_cast_ms);
   const rows = [
     { label: `Damage @ ${state.cmpDist}m`, a: simA.effDmg, b: simB.effDmg, fmt: v => v.toFixed(1), higher: true },
-    { label: 'TTK (ms)', a: Number.isFinite(simA.ttkMs) ? simA.ttkMs : 0, b: Number.isFinite(simB.ttkMs) ? simB.ttkMs : 0, fmt: (v, orig) => Number.isFinite(orig) ? `${orig} ms` : 'OOR', higher: false, rawA: simA.ttkMs, rawB: simB.ttkMs },
+    { label: 'TTK (incl. Reload)', a: Number.isFinite(simA.ttkMs) ? simA.ttkMs : 0, b: Number.isFinite(simB.ttkMs) ? simB.ttkMs : 0, fmtA: fmtTtkBar(simA), fmtB: fmtTtkBar(simB), higher: false, rawA: simA.ttkMs, rawB: simB.ttkMs },
     { label: 'ADS In Time', a: a.ads_in_ms, b: b.ads_in_ms, fmt: v => `${v} ms`, higher: false },
     { label: 'Equip Time', a: a.equip_ms, b: b.equip_ms, fmt: v => `${v} ms`, higher: false },
-    { label: 'Reload Cancel Time', a: a.min_reload_ms, b: b.min_reload_ms, fmt: v => `${v} ms`, higher: false },
-    { label: 'ADS Spread Max @50m', a: a.ads_max_cm_50m, b: b.ads_max_cm_50m, fmt: v => `±${v.toFixed(0)} cm`, higher: false },
+    { label: `Reload Time${state.cmpReloadCancel ? ' (Cancel)' : ''}`, a: relTimeA, b: relTimeB, fmtA: a.single_bullet_reload ? `${a.reload_pre_ms}+${a.reload_cast_ms}/sh` : `${relTimeA} ms`, fmtB: b.single_bullet_reload ? `${b.reload_pre_ms}+${b.reload_cast_ms}/sh` : `${relTimeB} ms`, higher: false },
+    { label: `ADS Max Spread in Mag @ ${state.cmpDist}m`, a: magPeakA, b: magPeakB, fmt: v => `±${v.toFixed(1)} cm`, higher: false },
     { label: '10-Shot Vertical Recoil', a: a.recoil_f10_vert_dps, b: b.recoil_f10_vert_dps, fmt: v => `${v.toFixed(1)} °/s`, higher: false },
     { label: '10-Shot Horizontal Recoil', a: a.recoil_f10_horiz_dps, b: b.recoil_f10_horiz_dps, fmt: v => `${v.toFixed(1)} °/s`, higher: false },
     { label: 'Mag Damage Pool @ Range', a: simA.effDmg * a.mag, b: simB.effDmg * b.mag, fmt: v => `${Math.round(v)}`, higher: true }
@@ -804,18 +879,22 @@ function drawTargetSpreadSimulator(a, b) {
     ctx.textAlign = 'left';
     ctx.fillText('20 cm', xOff + 18 + step20, h - 11);
 
-    // Exact spread radii at dist (meters)
+    // Exact spread simulation bounded strictly to the weapon's magazine size (wep.mag)
+    const magSim = simulateMagSpread20Hz(wep, bounds.min, bounds.max);
+    const peakMagSpread = magSim.peakSpread;
+    const bloomDegExtra = ((peakMagSpread - bounds.min) * 180) / Math.PI;
     const rMinM = isSg ? Math.tan((sgConeDeg * Math.PI) / 180) * dist : bounds.min * dist;
-    const rMaxM = isSg ? Math.tan(((sgConeDeg + (bounds.max * 180) / Math.PI) * Math.PI) / 180) * dist : bounds.max * dist;
+    const rMagMaxM = isSg
+      ? Math.tan(((sgConeDeg + bloomDegExtra) * Math.PI) / 180) * dist
+      : peakMagSpread * dist;
+    const rCapM = isSg
+      ? Math.tan(((sgConeDeg + ((bounds.max - bounds.min) * 180) / Math.PI) * Math.PI) / 180) * dist
+      : bounds.max * dist;
 
-    // Simulate 30 shots with EXACT 20 Hz spread loop (or 1 shotgun 8-pellet blast)
+    // Sample bullet impacts across the weapon's exact magazine (or 1 shotgun 8-pellet blast)
     const rng = makeRng(state.spreadSeed * 9973 + sideSeed * 313 + Math.round(dist) * 17);
-    const cdSec = wep.shot_cd_ms / 1000;
-    let curSpread = bounds.min;
-    let peak20Hz = bounds.min;
-    let tickRem = 0;
     let hits = 0, headHits = 0;
-    const nSamples = isSg ? wep.pellets : 30;
+    const nSamples = isSg ? wep.pellets : wep.mag;
     const impacts = [];
 
     for (let i = 0; i < nSamples; i++) {
@@ -827,18 +906,11 @@ function drawTargetSpreadSimulator(a, b) {
         dxM = Math.cos(ang) * r;
         dyM = Math.sin(ang) * r;
       } else {
-        peak20Hz = Math.max(peak20Hz, curSpread);
-        const r = Math.sqrt(rng()) * curSpread * dist;
+        const shotSpread = magSim.shots[i].spread;
+        const r = Math.sqrt(rng()) * shotSpread * dist;
         const ang = rng() * Math.PI * 2;
         dxM = Math.cos(ang) * r;
         dyM = Math.sin(ang) * r;
-
-        curSpread = Math.min(bounds.max, curSpread + wep.shot_inc);
-        tickRem += cdSec;
-        while (tickRem >= 0.05) {
-          curSpread = Math.max(bounds.min, curSpread - wep.tick_dec);
-          tickRem -= 0.05;
-        }
       }
 
       const px = cx + dxM * pxPerM;
@@ -852,9 +924,7 @@ function drawTargetSpreadSimulator(a, b) {
       impacts.push({ px, py, isHit, inHead });
     }
 
-    const rPeakM = isSg ? rMinM : peak20Hz * dist;
-
-    // Draw possible bullet outcome circles (Max Cap dashed, 20Hz Sustained tinted fill, 1st-Shot Min solid!)
+    // Draw possible bullet outcome circles (bounded strictly to magazine peak!)
     const drawCircle = (rM, stroke, dash, fill, lw) => {
       const rPx = Math.max(2.5, rM * pxPerM);
       ctx.save();
@@ -869,23 +939,23 @@ function drawTargetSpreadSimulator(a, b) {
       ctx.restore();
     };
 
-    // Max spread cap (dashed)
-    drawCircle(rMaxM, col, [5, 4], col === COLOR_A ? 'rgba(34,211,238,0.06)' : 'rgba(245,158,11,0.06)', 1.3);
-    // 20 Hz sustained peak ring (if weapon actually blooms above min!)
-    if (!isSg && peak20Hz > bounds.min * 1.04) {
-      drawCircle(rPeakM, '#f8fafc', [2, 3], col === COLOR_A ? 'rgba(34,211,238,0.09)' : 'rgba(245,158,11,0.09)', 1.4);
+    const hasMagBloom = peakMagSpread > bounds.min * 1.005;
+    // Max spread cone reached within this weapon's magazine (dashed outer ring + soft tint)
+    if (hasMagBloom) {
+      drawCircle(rMagMaxM, col, [5, 4], col === COLOR_A ? 'rgba(34,211,238,0.09)' : 'rgba(245,158,11,0.09)', 1.5);
     }
-    // 1st-shot / Min spread ring (solid)
-    drawCircle(rMinM, col, [], null, 2.2);
+    // 1st-shot / Min spread ring (solid; tinted if no bloom beyond 1st shot within mag)
+    drawCircle(rMinM, col, [], hasMagBloom ? null : (col === COLOR_A ? 'rgba(34,211,238,0.09)' : 'rgba(245,158,11,0.09)'), 2.2);
 
-    // Draw bullet impact dots
+    // Draw bullet impact dots (slightly finer radius for 200-rd LMG so silhouette stays legible)
+    const dotR = isSg ? 3.5 : nSamples > 60 ? 1.9 : 2.8;
     for (const pt of impacts) {
       ctx.fillStyle = pt.inHead ? '#fb7185' : pt.isHit ? '#34d399' : 'rgba(251, 191, 36, 0.72)';
       ctx.beginPath();
-      ctx.arc(pt.px, pt.py, isSg ? 3.5 : 2.8, 0, Math.PI * 2);
+      ctx.arc(pt.px, pt.py, dotR, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#090e1a';
-      ctx.lineWidth = 0.8;
+      ctx.lineWidth = nSamples > 60 ? 0.5 : 0.8;
       ctx.stroke();
     }
 
@@ -901,7 +971,7 @@ function drawTargetSpreadSimulator(a, b) {
     ctx.fillStyle = col;
     ctx.font = '700 13px system-ui, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(wep.name, xOff + 14, 22);
+    ctx.fillText(`${wep.name} (${wep.mag} rd)`, xOff + 14, 22);
     ctx.fillStyle = '#94a3b8';
     ctx.font = '11px ui-monospace, monospace';
     ctx.fillText(`${bounds.label} · ${dist} m · Aim: ${state.cmpZone === 'head' ? 'Head' : 'Chest'}`, xOff + 14, 37);
@@ -929,16 +999,22 @@ function drawTargetSpreadSimulator(a, b) {
       ctx.fillText(sub, bx + 9, y + 51);
     };
 
-    drawStatCard(52, isSg ? '8-PELLET CONE HIT RATE' : '30-SHOT SPREAD HIT RATE', `${hitPct}% (${hits}/${nSamples})`, hitCol, headHits > 0 ? `${headHits} head · ${hits - headHits} body` : 'Pure spread (no recoil)');
+    const peakSub = !hasMagBloom
+      ? `No bloom — decay ≥ RPM`
+      : (peakMagSpread < bounds.max * 0.99
+        ? `Empty @ ${wep.mag}rd (cap ±${(rCapM * 100).toFixed(0)}cm)`
+        : `Hits cap within ${wep.mag} rd`);
+
+    drawStatCard(52, isSg ? '8-PELLET CONE HIT RATE' : `${wep.mag}-RD MAG HIT RATE`, `${hitPct}% (${hits}/${nSamples})`, hitCol, headHits > 0 ? `${headHits} head · ${hits - headHits} body` : 'Pure spread (no recoil)');
     drawStatCard(120, isSg ? `${stance === 'ads' ? 'ADS' : 'HIP'} PELLET RADIUS` : '1ST-SHOT SPREAD (SOLID)', `±${(rMinM * 100).toFixed(1)} cm`, col, isSg ? `${sgConeDeg}° fixed pellet ring` : `${((Math.atan(bounds.min) * 180) / Math.PI).toFixed(2)}° cone radius`);
-    drawStatCard(188, isSg ? 'BLOOM MAX RADIUS' : '20 HZ FULL-AUTO PEAK', `±${(rPeakM * 100).toFixed(1)} cm`, '#f8fafc', isSg ? `Max cap ±${(rMaxM * 100).toFixed(0)} cm` : (peak20Hz <= bounds.min * 1.04 ? `Decay beats RPM! (cap ±${(rMaxM * 100).toFixed(0)})` : `Blooms toward ±${(rMaxM * 100).toFixed(0)} cm cap`));
+    drawStatCard(188, `MAX CONE (${wep.mag}-RD MAG)`, `±${(rMagMaxM * 100).toFixed(1)} cm`, '#f8fafc', peakSub);
 
     // Mini legend at bottom right
     ctx.font = '10px system-ui, sans-serif';
     ctx.fillStyle = '#34d399'; ctx.fillText('● Body Hit', bx + 2, 270);
     ctx.fillStyle = '#fb7185'; ctx.fillText('● Head Hit', bx + 62, 270);
     ctx.fillStyle = '#fbbf24'; ctx.fillText('● Miss (outside body)', bx + 2, 286);
-    ctx.fillStyle = '#64748b'; ctx.fillText('Dashed = Max bloom cap', bx + 2, 304);
+    ctx.fillStyle = '#64748b'; ctx.fillText(hasMagBloom ? `Dashed = Max (${wep.mag}-rd mag)` : `Solid = Exact (${wep.mag}-rd mag)`, bx + 2, 304);
 
     ctx.restore();
   };
@@ -947,11 +1023,11 @@ function drawTargetSpreadSimulator(a, b) {
   drawSide(b, halfW, w - halfW, COLOR_B, 2);
 }
 
-function getRecoilTrace(w, n = 30) {
+function getRecoilTrace(w) {
   const pts = [{ x: 0, y: 0 }];
   const offs = w.recoil_offsets_deg;
   if (!offs || !offs.length) return pts;
-  const count = Math.min(n, Math.max(w.mag, 10));
+  const count = Math.max(1, w.mag);
   for (let i = 0; i < count; i++) {
     const [dx, dy] = offs[i % offs.length];
     pts.push({ x: pts[i].x + dx, y: pts[i].y + dy });
@@ -967,8 +1043,8 @@ function drawRecoilCanvas(a, b) {
   const pw = w - pad.l - pad.r;
   const ph = h - pad.t - pad.b;
 
-  const trA = getRecoilTrace(a, 30);
-  const trB = getRecoilTrace(b, 30);
+  const trA = getRecoilTrace(a);
+  const trB = getRecoilTrace(b);
   const all = [...trA, ...trB];
   const maxAbsX = Math.max(2.0, ...all.map(p => Math.abs(p.x))) * 1.18;
   const maxY = Math.max(4.0, ...all.map(p => p.y)) * 1.12;
@@ -989,6 +1065,7 @@ function drawRecoilCanvas(a, b) {
   ctx.setLineDash([]);
 
   const drawTrace = (pts, col) => {
+    const total = pts.length - 1;
     ctx.strokeStyle = col;
     ctx.lineWidth = 2.3;
     ctx.beginPath();
@@ -1001,10 +1078,14 @@ function drawRecoilCanvas(a, b) {
 
     pts.forEach((p, i) => {
       if (i === 0) return;
-      const major = i === 10 || i === 20 || i === pts.length - 1;
+      const isLast = i === total;
+      const major = isLast || (total > 60
+        ? (i === 10 || i === 25 || i === 50 || i === 100 || i === 150)
+        : (total > 12 && i % 10 === 0 && total - i >= 3));
+      const dotR = major ? 4.5 : (total > 60 ? 1.4 : 2.1);
       ctx.fillStyle = col;
       ctx.beginPath();
-      ctx.arc(mapX(p.x), mapY(p.y), major ? 4.5 : 2.1, 0, Math.PI * 2);
+      ctx.arc(mapX(p.x), mapY(p.y), dotR, 0, Math.PI * 2);
       ctx.fill();
       if (major) {
         ctx.strokeStyle = '#090e1a';
@@ -1021,8 +1102,8 @@ function drawRecoilCanvas(a, b) {
   drawTrace(trA, COLOR_A);
   drawTrace(trB, COLOR_B);
   drawLegend(ctx, pad.l, 16, [
-    { color: COLOR_A, label: `${a.name} (${trA.length - 1}sh)` },
-    { color: COLOR_B, label: `${b.name} (${trB.length - 1}sh)` }
+    { color: COLOR_A, label: `${a.name} (${a.mag} rd)` },
+    { color: COLOR_B, label: `${b.name} (${b.mag} rd)` }
   ]);
 
   // Hover nearest shot
@@ -1037,9 +1118,12 @@ function drawRecoilCanvas(a, b) {
       }
     }
     if (bestDist < 55) {
+      const aEmpty = bestIdx >= trA.length;
+      const bEmpty = bestIdx >= trB.length;
       const pA = trA[Math.min(bestIdx, trA.length - 1)];
       const pB = trB[Math.min(bestIdx, trB.length - 1)];
-      for (const [p, col] of [[pA, COLOR_A], [pB, COLOR_B]]) {
+      for (const [p, col, empty] of [[pA, COLOR_A, aEmpty], [pB, COLOR_B, bEmpty]]) {
+        if (empty) continue;
         ctx.strokeStyle = '#fff';
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -1048,10 +1132,13 @@ function drawRecoilCanvas(a, b) {
         ctx.fillStyle = col;
         ctx.fill();
       }
+      const fmtPt = (p, tr, empty) => empty
+        ? `Mag empty @ #${tr.length - 1} (↑${p.y.toFixed(1)}°)`
+        : `↑${p.y.toFixed(2)}° · ${p.x >= 0 ? '+' : ''}${p.x.toFixed(2)}° X`;
       showTooltip('tt-recoil', hv.mx, hv.my, w, h, `
         <div class="tt-hdr">Shot #${bestIdx} Cumulative</div>
-        <div class="tt-row"><span class="tt-a">${a.name}</span><span>↑${pA.y.toFixed(2)}° · ${pA.x >= 0 ? '+' : ''}${pA.x.toFixed(2)}° X</span></div>
-        <div class="tt-row"><span class="tt-b">${b.name}</span><span>↑${pB.y.toFixed(2)}° · ${pB.x >= 0 ? '+' : ''}${pB.x.toFixed(2)}° X</span></div>
+        <div class="tt-row"><span class="tt-a">${a.name}</span><span>${fmtPt(pA, trA, aEmpty)}</span></div>
+        <div class="tt-row"><span class="tt-b">${b.name}</span><span>${fmtPt(pB, trB, bEmpty)}</span></div>
       `);
     } else {
       hideTooltip('tt-recoil');
@@ -1092,7 +1179,8 @@ function drawFalloffCanvas(a, b) {
   const xMarks = maxD <= 60 ? [0, 15, 30, 45, 60] : [0, 40, 80, 120, 160];
   const xTicks = xMarks.map(v => ({ val: v, frac: v / maxD }));
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map(f => ({ val: maxY * f, frac: f }));
-  drawGrid(ctx, pad, pw, ph, xTicks, yTicks, v => `${v}m`, v => isTtk ? `${Math.round(v)}` : `${v.toFixed(0)}`, 'Distance (meters)', isTtk ? 'TTK (ms) — lower is faster' : 'Damage per Shot');
+  const fmtFalloffY = (v) => !isTtk ? `${v.toFixed(0)}` : (maxY >= 10000 ? `${(v / 1000).toFixed(1)}s` : `${Math.round(v)}`);
+  drawGrid(ctx, pad, pw, ph, xTicks, yTicks, v => `${v}m`, fmtFalloffY, 'Distance (meters)', isTtk ? (maxY >= 10000 ? 'TTK (sec) — lower is faster' : 'TTK (ms) — lower is faster') : 'Damage per Shot');
 
   const mapX = d => pad.l + (d / maxD) * pw;
   const mapY = y => pad.t + ph * (1 - y / maxY);
@@ -1173,10 +1261,14 @@ function drawFalloffCanvas(a, b) {
         : diff > 0 ? `${a.name} +${diff.toFixed(1)} dmg/shot` : `${b.name} +${(-diff).toFixed(1)} dmg/shot`;
     }
 
+    const fmtFalloffRow = (s) => Number.isFinite(s.ttkMs)
+      ? `${s.ttkMs} ms (${s.stk}sh${s.reloads > 0 ? ` +${s.reloads}R` : ''} · ${s.effDmg.toFixed(1)}d)`
+      : 'OOR';
+
     showTooltip('tt-falloff', hv.mx, hv.my, w, h, `
       <div class="tt-hdr">${hd} m · ${armor.name.split(' (')[0]}</div>
-      <div class="tt-row"><span class="tt-a">${a.name}</span><span>${Number.isFinite(sA.ttkMs) ? `${sA.ttkMs} ms (${sA.stk}sh · ${sA.effDmg.toFixed(1)}d)` : 'OOR'}</span></div>
-      <div class="tt-row"><span class="tt-b">${b.name}</span><span>${Number.isFinite(sB.ttkMs) ? `${sB.ttkMs} ms (${sB.stk}sh · ${sB.effDmg.toFixed(1)}d)` : 'OOR'}</span></div>
+      <div class="tt-row"><span class="tt-a">${a.name}</span><span>${fmtFalloffRow(sA)}</span></div>
+      <div class="tt-row"><span class="tt-b">${b.name}</span><span>${fmtFalloffRow(sB)}</span></div>
       ${deltaLine ? `<div class="tt-win">${deltaLine} · Click to lock</div>` : ''}
     `);
   } else {
@@ -1200,18 +1292,42 @@ function drawSpreadCanvas(a, b) {
   const pw = w - pad.l - pad.r;
   const ph = h - pad.t - pad.b;
 
-  const maxSec = 2.0;
-  const trA = simulateSpread20Hz(a, maxSec);
-  const trB = simulateSpread20Hz(b, maxSec);
+  const aMagSec = Math.max(0, a.mag - 1) * (a.shot_cd_ms / 1000);
+  const bMagSec = Math.max(0, b.mag - 1) * (b.shot_cd_ms / 1000);
+  const maxSec = Math.min(5.5, Math.max(2.0, Math.ceil((Math.max(aMagSec, bMagSec) + 0.35) * 2) / 2));
+  const simA = simulateSpread20Hz(a, maxSec);
+  const simB = simulateSpread20Hz(b, maxSec);
+  const trA = simA.pts;
+  const trB = simB.pts;
   const toCm = s => s * dist * 100;
   const maxCm = Math.max(10, ...trA.map(p => toCm(p.s)), ...trB.map(p => toCm(p.s))) * 1.15;
 
-  const xTicks = [0, 0.5, 1.0, 1.5, 2.0].map(v => ({ val: v, frac: v / maxSec }));
+  const xTicks = [0, 0.25, 0.5, 0.75, 1].map(f => ({ val: maxSec * f, frac: f }));
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map(f => ({ val: maxCm * f, frac: f }));
-  drawGrid(ctx, pad, pw, ph, xTicks, yTicks, v => `${v.toFixed(1)}s`, v => `±${v.toFixed(0)}`, 'Sustained Fire Duration (s)', `Spread Radius (±cm @ ${dist}m)`);
+  drawGrid(ctx, pad, pw, ph, xTicks, yTicks, v => `${v.toFixed(1)}s`, v => `±${v.toFixed(0)}`, 'Sustained Fire Duration — stops at empty mag (s)', `Spread Radius (±cm @ ${dist}m)`);
 
   const mapX = t => pad.l + (Math.min(t, maxSec) / maxSec) * pw;
   const mapY = cm => pad.t + ph * (1 - cm / maxCm);
+
+  // Subtle vertical empty-mag markers when a weapon runs dry within the chart window
+  const drawEmptyMark = (sec, col, lbl, rowIdx) => {
+    if (sec <= 0.05 || sec > maxSec - 0.02) return;
+    const ex = mapX(sec);
+    ctx.strokeStyle = col;
+    ctx.globalAlpha = 0.45;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.moveTo(ex, pad.t); ctx.lineTo(ex, pad.t + ph); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = col;
+    ctx.font = '10px ui-monospace, monospace';
+    ctx.textAlign = ex > pad.l + pw - 68 ? 'right' : 'left';
+    ctx.fillText(lbl, ex + (ex > pad.l + pw - 68 ? -4 : 4), pad.t + 12 + rowIdx * 13);
+    ctx.globalAlpha = 1;
+  };
+  drawEmptyMark(simA.magEmptySec, COLOR_A, `${a.mag}rd empty`, 0);
+  drawEmptyMark(simB.magEmptySec, COLOR_B, `${b.mag}rd empty`, 1);
 
   const drawSp = (pts, col) => {
     ctx.strokeStyle = col;
@@ -1228,8 +1344,8 @@ function drawSpreadCanvas(a, b) {
   drawSp(trB, COLOR_B);
 
   drawLegend(ctx, pad.l, 16, [
-    { color: COLOR_A, label: `${a.name} (±${toCm(a.ads_spread_min).toFixed(1)}→±${toCm(a.ads_spread_max).toFixed(1)} cm)` },
-    { color: COLOR_B, label: `${b.name} (±${toCm(b.ads_spread_min).toFixed(1)}→±${toCm(b.ads_spread_max).toFixed(1)} cm)` }
+    { color: COLOR_A, label: `${a.name} (${a.mag}rd · ±${toCm(a.ads_spread_min).toFixed(1)}→±${toCm(simA.peakSpread).toFixed(1)} cm)` },
+    { color: COLOR_B, label: `${b.name} (${b.mag}rd · ±${toCm(b.ads_spread_min).toFixed(1)}→±${toCm(simB.peakSpread).toFixed(1)} cm)` }
   ]);
 
   // Hover tooltip

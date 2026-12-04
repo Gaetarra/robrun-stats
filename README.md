@@ -8,9 +8,9 @@ An open-source, zero-dependency static web application documenting the hidden we
 
 - **Weapons Database (`data/weapons.json`)**: All 46 Mk1–Mk3 weapon variants across 17 base weapons with official 2D weapon thumbnails, hidden ADS speed (`In/Out`), equip speed, official reload-cancel timings (`MinReloadCastTime`), true ADS spread (`±cm @ 50m` and degrees), first-10-shot recoil climb/rates, and optics zoom.
 - **Weapon 1v1 & Recoil Lab**:
-  - Live distance slider (`0–160 m`) + **Body Armor** TTK calculator (verified `100` Base HP, `25 AP/segment`, `0%` bleed-through, `25%` damage block on Bastion Body Armor = `234` total EHP).
-  - **2D Target Spread Cone & 30-Shot Dispersion Simulator** (ADS vs Hipfire standing/moving, exact 20 Hz sustained bloom + hit percentage on a true-scale 1.8 m silhouette).
-  - Interactive **30-Shot 2D Spray Pattern**, **Damage/TTK Falloff** (`0–60 m` & `0–160 m` zoom + hover tooltips), and **20 Hz ADS Spread Bloom** simulator (plus 8-pellet Shotgun rings).
+  - Live distance slider (`0–160 m`) + **Body Armor** TTK calculator (verified `100` Base HP, `25 AP/segment`, `0%` bleed-through, `25%` damage block on Bastion Body Armor = `234` total EHP) including **mid-fight reload time** (full or reload-cancel toggle, plus shell-by-shell tube shotgun reloads) whenever shots-to-kill exceed magazine size.
+  - **2D Target Spread Cone & Full-Mag Dispersion Simulator** (ADS vs Hipfire standing/moving, exact 20 Hz bloom and max spread cone simulated strictly up to each weapon's magazine size on a true-scale 1.8 m silhouette).
+  - Interactive **Full-Magazine 2D Spray Pattern**, **Damage/TTK Falloff** (`0–60 m` & `0–160 m` zoom + hover tooltips showing mid-fight reload cliffs), and **Magazine-Bounded 20 Hz ADS Spread Bloom** simulator (plus 8-pellet Shotgun rings).
 - **Vehicles & Augmentation Builder (`data/cars.json`)**:
   - **2D Top-Down Street U-Turn & High-Speed Spin-Out Simulator** showing exact turning circles over a `10 m` 2-lane street and Front-vs-Rear tire grip spin-out risk.
   - All 11 vehicles (8 player vehicles + 3 police cars: `Longhorn Guard`, `Longhorn Outrider`, and `Longhorn Wild Guard`) with exact per-car augmentation bonuses (`ECU`, `Turbo Kit`, `Intercooler`, `Steering Rack`, `Brake/Racing Rotor`, `Trunk Bags`, `Cargo Rack`) and locked `Stock = Maxed` handling for non-upgradeable vehicles (`Fukurou Spark` & all 3 Police Cars).
