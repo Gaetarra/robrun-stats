@@ -351,6 +351,8 @@ input[type="search"]:focus, select:focus {
 }
 
 .btn:hover { background: #293850; border-color: var(--cyan); }
+.btn:disabled { opacity: 0.42; cursor: not-allowed; }
+.btn:disabled:hover { background: transparent; border-color: var(--border-hi); }
 .btn-ghost { background: transparent; }
 .btn-sm { padding: 5px 10px; font-size: 12px; }
 .btn-accent {
@@ -533,6 +535,12 @@ input[type="search"]:focus, select:focus {
   background: var(--surface-3);
   color: var(--text-dim);
   border: 1px solid var(--border-hi);
+}
+
+.class-badge.tier-police {
+  background: rgba(59, 130, 246, 0.16);
+  color: #60a5fa;
+  border-color: rgba(96, 165, 250, 0.45);
 }
 
 .tag {
@@ -833,6 +841,13 @@ canvas {
 }
 
 .aug-slot select { font-size: 12.5px; padding: 6px 8px; }
+.aug-slot select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  background: rgba(15, 23, 42, 0.65);
+  color: var(--text-faint);
+  border-color: var(--border);
+}
 
 .aug-warn {
   font-size: 10.5px;

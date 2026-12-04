@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ROB RUN — Hidden Stats &amp; Mechanics DB (v0.7.0)</title>
   <meta name="description" content="Open-source database of hidden weapon stats, recoil patterns, 20Hz spread, armor TTK, vehicle physics, and driving augmentation bonuses for ROB RUN." />
-  <link rel="stylesheet" href="./styles.css?v=3" />
+  <link rel="stylesheet" href="./styles.css?v=4" />
 </head>
 <body>
   <header class="topbar">
@@ -204,6 +204,7 @@
         <strong>Intercooler &amp; Turbo Kit give the exact same acceleration bonus</strong> (stack both!).
         <strong>Brake / Racing Rotors ONLY affect SPACEBAR (handbrake drift)</strong>—they do <strong>zero</strong> for normal cornering AND <strong>zero</strong> for regular <code>S</code> braking while driving!
         <strong>Steering Rack only increases tire lateral stiffness</strong>—it never shrinks turning radius or speeds up steering lock.
+        <strong>Fukurou Spark &amp; all 3 Police Cars</strong> cannot equip performance augmentations (<code>Stock = Maxed</code>).
       </div>
 
       <div class="card control-panel">
@@ -213,6 +214,7 @@
           <button type="button" class="btn btn-sm" id="car-preset-titan-max">Titan Max vs Royal E Stock</button>
           <button type="button" class="btn btn-sm" id="car-preset-both-max">Both Fully Upgraded</button>
           <button type="button" class="btn btn-sm" id="car-preset-royalj">Titan vs Royal J (T3)</button>
+          <button type="button" class="btn btn-sm" id="car-preset-police">Titan Max vs Police Wild</button>
           <button type="button" class="btn btn-sm btn-ghost" id="car-swap">⇄ Swap</button>
         </div>
 
@@ -304,8 +306,8 @@
       <div class="card">
         <div class="card-head">
           <div>
-            <h3>All 8 Player Vehicles — Stock vs. Maxed &amp; Dealership UI Audit</h3>
-            <p class="hint">Click any row to load into Car A (Shift+Click for Car B). <strong>*UI Bug:</strong> Handling bars shown are for paint color #1; paint colors #2+ drop to a default <code>10</code> on every car even though physics are identical! Royal E &amp; Van are labeled RWD in UI but run rear-biased AWD in physics.</p>
+            <h3>All 11 Vehicles (8 Player + 3 Police) — Stock vs. Maxed &amp; Dealership UI Audit</h3>
+            <p class="hint">Click any row to load into Car A (Shift+Click for Car B). <strong>Fukurou Spark</strong> and all <strong>3 Police Cars</strong> cannot equip augmentations (<code>Stock = Maxed</code>). <strong>*UI Bug:</strong> Handling bars shown are for paint color #1; paint colors #2+ drop to <code>10</code> even though physics are identical. Royal E &amp; Van are labeled RWD in UI but run rear-biased AWD.</p>
           </div>
         </div>
         <div class="table-wrap">
@@ -386,7 +388,7 @@
         <article class="card mech-card">
           <span class="tag tag-amber">Vehicles · Why Cars Spin Out</span>
           <h3>Why Police Cars &amp; Stock Cars Spin Out at High Speed</h3>
-          <p>On every Tier 1–3 stock car (and Police Cruisers), the rear tire curve peaks at only <code>0.92–0.95</code> vs <code>1.00</code> in front—so <strong>peak Rear grip is lower than peak Front grip</strong>! At 100+ km/h, tapping steer makes the front bite before the rear, snapping the tail around. The <strong>Police Interceptor</strong> (<code>115 km/h</code>, 100% RWD, half normal slip tolerance) is the worst offender. Equipping a <strong>Reinforced Steering Rack</strong> adds 2×–4.5× more grip to the Rear than the Front, flipping <code>Rear &gt; Front</code> and curing high-speed spin-outs!</p>
+          <p>On every Tier 1–3 stock car and all 3 Police Cars (<strong>Longhorn Guard</strong>, <strong>Outrider</strong>, and <strong>Wild Guard</strong>), the rear tire curve peaks lower than the front—so <strong>peak Rear grip is weaker than peak Front grip</strong>! At 100+ km/h, tapping steer snaps the tail around, and Police Cars can't equip a Steering Rack to fix it (<strong>Longhorn Guard</strong> has a huge <code>−0.171</code> deficit, while <strong>Wild Guard</strong> hits <code>115 km/h</code> on 100% RWD!). On upgradeable civilian cars, equipping a <strong>Reinforced Steering Rack</strong> adds 2×–4.5× more Rear grip, flipping <code>Rear &gt; Front</code> and curing high-speed spin-outs!</p>
         </article>
 
         <article class="card mech-card">
@@ -417,6 +419,6 @@
     </div>
   </footer>
 
-  <script type="module" src="./app.js?v=3"></script>
+  <script type="module" src="./app.js?v=4"></script>
 </body>
 </html>

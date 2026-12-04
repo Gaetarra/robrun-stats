@@ -57,7 +57,7 @@ const state = {
   }
 };
 
-const TIER_ORDER = { Starter: 0, 'Tier 1': 1, 'Tier 2': 2, 'Tier 3': 3, 'Tier 4': 4 };
+const TIER_ORDER = { Starter: 0, 'Tier 1': 1, 'Tier 2': 2, 'Tier 3': 3, 'Tier 4': 4, Police: 5 };
 
 // ==================== INIT ====================
 async function init() {
@@ -1304,11 +1304,12 @@ function getPeakCurve(curve) {
 
 function evalCarBuild(cfg) {
   const c = getCar(cfg.id);
-  const ecuBonusMs = cfg.ecu > 0 ? (c.upgrades.ecu[cfg.ecu - 1]?.fwd_max_vel_ms || 0) : 0;
-  const turboBonus = cfg.turbo > 0 ? (c.upgrades.turbocharger[cfg.turbo - 1]?.drive_acc || 0) : 0;
-  const coolBonus = cfg.cooling > 0 ? (c.upgrades.engine_cooling[cfg.cooling - 1]?.drive_acc || 0) : 0;
-  const steerUpg = cfg.steer > 0 ? c.upgrades.steering_rack[cfg.steer - 1] : null;
-  const suspUpg = cfg.susp > 0 ? c.upgrades.suspension[cfg.susp - 1] : null;
+  const canUpg = c.upgradeable !== false;
+  const ecuBonusMs = canUpg && cfg.ecu > 0 ? (c.upgrades.ecu[cfg.ecu - 1]?.fwd_max_vel_ms || 0) : 0;
+  const turboBonus = canUpg && cfg.turbo > 0 ? (c.upgrades.turbocharger[cfg.turbo - 1]?.drive_acc || 0) : 0;
+  const coolBonus = canUpg && cfg.cooling > 0 ? (c.upgrades.engine_cooling[cfg.cooling - 1]?.drive_acc || 0) : 0;
+  const steerUpg = canUpg && cfg.steer > 0 ? c.upgrades.steering_rack[cfg.steer - 1] : null;
+  const suspUpg = canUpg && cfg.susp > 0 ? c.upgrades.suspension[cfg.susp - 1] : null;
 
   const maxSpeedMs = c.max_speed_ms + ecuBonusMs;
   const maxSpeedKmh = maxSpeedMs * 3.6;
@@ -1396,6 +1397,9 @@ function setupVehiclesTab() {
   document.getElementById('car-preset-both-max').addEventListener('click', () => {
     const maxCfg = (id) => {
       const c = getCar(id);
+      if (c.upgradeable === false) {
+        return { id, ecu: 0, turbo: 0, cooling: 0, steer: 0, susp: 0, bags: 0, cargo: 0 };
+      }
       return { id, ecu: 3, turbo: 2, cooling: 2, steer: 2, susp: 2, bags: c.storage_upg_slots * 3, cargo: c.cargo_upg_slots * 2 };
     };
     state.carA = maxCfg(state.carA.id);
@@ -1406,6 +1410,12 @@ function setupVehiclesTab() {
   document.getElementById('car-preset-royalj').addEventListener('click', () => {
     state.carA = { id: 'longhorn_titan_1', ecu: 3, turbo: 2, cooling: 2, steer: 2, susp: 2, bags: 6, cargo: 2 };
     state.carB = { id: 'royal_j_1', ecu: 3, turbo: 2, cooling: 2, steer: 2, susp: 2, bags: 9, cargo: 4 };
+    renderVehiclesTab();
+  });
+
+  document.getElementById('car-preset-police').addEventListener('click', () => {
+    state.carA = { id: 'longhorn_titan_1', ecu: 3, turbo: 2, cooling: 2, steer: 2, susp: 2, bags: 6, cargo: 2 };
+    state.carB = { id: 'police_longhorn_wild_1', ecu: 0, turbo: 0, cooling: 0, steer: 0, susp: 0, bags: 0, cargo: 0 };
     renderVehiclesTab();
   });
 
@@ -1448,23 +1458,30 @@ function renderCarBuilder(elId, sideKey, badgeText) {
   const cfg = state[sideKey];
   const c = getCar(cfg.id);
   const el = document.getElementById(elId);
+  const canUpgrade = c.upgradeable !== false;
 
   const carOpts = state.cars.map(x => `<option value="${x.id}" ${x.id === c.id ? 'selected' : ''}>[${x.tier}] ${x.name} (${x.drive_label})</option>`).join('');
 
-  const ecuOpts = `<option value="0">Stock (+0.0 km/h)</option>` +
-    c.upgrades.ecu.map(u => `<option value="${u.tier}" ${cfg.ecu === u.tier ? 'selected' : ''}>${u.name} [${u.label}] (+${u.fwd_max_vel_kmh.toFixed(1)} km/h)</option>`).join('');
+  const fixedOpt = `<option value="0">Not upgradeable (Fixed)</option>`;
+  const ecuOpts = canUpgrade
+    ? `<option value="0">Stock (+0.0 km/h)</option>` + c.upgrades.ecu.map(u => `<option value="${u.tier}" ${cfg.ecu === u.tier ? 'selected' : ''}>${u.name} [${u.label}] (+${u.fwd_max_vel_kmh.toFixed(1)} km/h)</option>`).join('')
+    : fixedOpt;
 
-  const turboOpts = `<option value="0">Stock (+0.00 m/s²)</option>` +
-    c.upgrades.turbocharger.map(u => `<option value="${u.tier}" ${cfg.turbo === u.tier ? 'selected' : ''}>${u.name} [${u.label}] (+${u.drive_acc.toFixed(2)} m/s²)</option>`).join('');
+  const turboOpts = canUpgrade
+    ? `<option value="0">Stock (+0.00 m/s²)</option>` + c.upgrades.turbocharger.map(u => `<option value="${u.tier}" ${cfg.turbo === u.tier ? 'selected' : ''}>${u.name} [${u.label}] (+${u.drive_acc.toFixed(2)} m/s²)</option>`).join('')
+    : fixedOpt;
 
-  const coolOpts = `<option value="0">Stock (+0.00 m/s²)</option>` +
-    c.upgrades.engine_cooling.map(u => `<option value="${u.tier}" ${cfg.cooling === u.tier ? 'selected' : ''}>${u.name} [${u.label}] (+${u.drive_acc.toFixed(2)} m/s²)</option>`).join('');
+  const coolOpts = canUpgrade
+    ? `<option value="0">Stock (+0.00 m/s²)</option>` + c.upgrades.engine_cooling.map(u => `<option value="${u.tier}" ${cfg.cooling === u.tier ? 'selected' : ''}>${u.name} [${u.label}] (+${u.drive_acc.toFixed(2)} m/s²)</option>`).join('')
+    : fixedOpt;
 
-  const steerOpts = `<option value="0">Stock (+0 Front / +0 Rear)</option>` +
-    c.upgrades.steering_rack.map(u => `<option value="${u.tier}" ${cfg.steer === u.tier ? 'selected' : ''}>${u.name} [${u.label}] (+${u.fw_lat.toFixed(3)} Front / +${u.bw_lat.toFixed(2)} Rear)</option>`).join('');
+  const steerOpts = canUpgrade
+    ? `<option value="0">Stock (+0 Front / +0 Rear)</option>` + c.upgrades.steering_rack.map(u => `<option value="${u.tier}" ${cfg.steer === u.tier ? 'selected' : ''}>${u.name} [${u.label}] (+${u.fw_lat.toFixed(3)} Front / +${u.bw_lat.toFixed(2)} Rear)</option>`).join('')
+    : fixedOpt;
 
-  const suspOpts = `<option value="0">Stock (+0 Front / +0 Rear Lock)</option>` +
-    c.upgrades.suspension.map(u => `<option value="${u.tier}" ${cfg.susp === u.tier ? 'selected' : ''}>${u.name} [${u.label}] (+${u.fw_block.toFixed(3)} Front / +${u.bw_block.toFixed(2)} Rear)</option>`).join('');
+  const suspOpts = canUpgrade
+    ? `<option value="0">Stock (+0 Front / +0 Rear Lock)</option>` + c.upgrades.suspension.map(u => `<option value="${u.tier}" ${cfg.susp === u.tier ? 'selected' : ''}>${u.name} [${u.label}] (+${u.fw_block.toFixed(3)} Front / +${u.bw_block.toFixed(2)} Rear)</option>`).join('')
+    : fixedOpt;
 
   const maxBagBonus = c.storage_upg_slots * 3;
   const bagOpts = maxBagBonus === 0
@@ -1476,41 +1493,44 @@ function renderCarBuilder(elId, sideKey, badgeText) {
     ? `<option value="0">No cargo rack slots (${c.cargo_slots_base} fixed)</option>`
     : Array.from({ length: maxCargoBonus + 1 }, (_, i) => `<option value="${i}" ${Math.min(cfg.cargo, maxCargoBonus) === i ? 'selected' : ''}>+${i} slots (Total: ${c.cargo_slots_base + i} / ${c.cargo_upg_slots} slot${c.cargo_upg_slots > 1 ? 's' : ''})</option>`).join('');
 
+  const disAttr = canUpgrade ? '' : 'disabled';
+  const fixedBadge = !canUpgrade ? ` <span class="tag tag-rose" style="margin-left:6px;vertical-align:middle">No Augments · Stock = Max</span>` : '';
+
   el.innerHTML = `
     <div class="car-builder-head">
       <span class="tag ${sideKey === 'carA' ? 'tag-cyan' : 'tag-amber'}">${badgeText}</span>
       <select data-field="id">${carOpts}</select>
-      <button type="button" class="btn btn-sm btn-ghost" data-act="max">Max</button>
-      <button type="button" class="btn btn-sm btn-ghost" data-act="stock">Stock</button>
+      <button type="button" class="btn btn-sm btn-ghost" data-act="max" ${disAttr} title="${canUpgrade ? 'Equip max upgrades' : 'This vehicle has no augmentation slots'}">Max</button>
+      <button type="button" class="btn btn-sm btn-ghost" data-act="stock" ${disAttr}>Stock</button>
     </div>
     <div class="car-builder-preview">
       ${getCarImg(c, 'car-thumb-lg')}
       <div class="car-preview-meta">
-        <strong>${c.name}</strong>
-        <span>${c.tier} · ${Math.round(c.drive_bias * 100)}% Front / ${Math.round((1 - c.drive_bias) * 100)}% Rear (${c.drive_label})</span><br/>
+        <strong>${c.name}${fixedBadge}</strong>
+        <span>${c.tier}${c.tier === 'Police' ? ' · PIT-Capable' : ''} · ${Math.round(c.drive_bias * 100)}% Front / ${Math.round((1 - c.drive_bias) * 100)}% Rear (${c.drive_label})</span><br/>
         <span>Base Storage: ${c.storage_lines_base * 6} cells · Cargo: ${c.cargo_slots_base} · Turn Radius: ${c.turn_radius0_m.toFixed(1)} m</span>
       </div>
     </div>
     <div class="aug-grid">
       <div class="aug-slot">
         <label><span>ECU (Top Speed)</span></label>
-        <select data-field="ecu">${ecuOpts}</select>
+        <select data-field="ecu" ${disAttr}>${ecuOpts}</select>
       </div>
       <div class="aug-slot">
         <label><span>Turbocharger (Accel)</span></label>
-        <select data-field="turbo">${turboOpts}</select>
+        <select data-field="turbo" ${disAttr}>${turboOpts}</select>
       </div>
       <div class="aug-slot">
         <label><span>Intercooler (Accel)</span><span class="tag tag-emerald">Stacks w/ Turbo</span></label>
-        <select data-field="cooling">${coolOpts}</select>
+        <select data-field="cooling" ${disAttr}>${coolOpts}</select>
       </div>
       <div class="aug-slot">
         <label><span>Steering Rack (Tire Grip)</span><span class="tag tag-cyan">Stops Spin-Outs</span></label>
-        <select data-field="steer">${steerOpts}</select>
+        <select data-field="steer" ${disAttr}>${steerOpts}</select>
       </div>
       <div class="aug-slot">
         <label><span>Brake / Racing Rotor</span><span class="aug-warn">SPACEBAR Drift Only!</span></label>
-        <select data-field="susp">${suspOpts}</select>
+        <select data-field="susp" ${disAttr}>${suspOpts}</select>
       </div>
       <div class="aug-slot">
         <label><span>Trunk Bags (${c.storage_upg_slots} ${c.storage_upg_slots === 1 ? 'slot' : 'slots'})</span></label>
@@ -1529,6 +1549,9 @@ function renderCarBuilder(elId, sideKey, badgeText) {
       if (f === 'id') {
         const nextCar = getCar(sel.value);
         cfg.id = nextCar.id;
+        if (nextCar.upgradeable === false) {
+          cfg.ecu = 0; cfg.turbo = 0; cfg.cooling = 0; cfg.steer = 0; cfg.susp = 0;
+        }
         cfg.bags = Math.min(cfg.bags, nextCar.storage_upg_slots * 3);
         cfg.cargo = Math.min(cfg.cargo, nextCar.cargo_upg_slots * 2);
       } else {
@@ -1539,6 +1562,7 @@ function renderCarBuilder(elId, sideKey, badgeText) {
   });
 
   el.querySelector('[data-act="max"]').addEventListener('click', () => {
+    if (!canUpgrade) return;
     cfg.ecu = 3; cfg.turbo = 2; cfg.cooling = 2; cfg.steer = 2; cfg.susp = 2;
     cfg.bags = c.storage_upg_slots * 3;
     cfg.cargo = c.cargo_upg_slots * 2;
@@ -1920,9 +1944,11 @@ function drawCarSteerVisualizer(a, b) {
       ctx.font = '10.5px system-ui, sans-serif';
       const [tip1, tip2] = margin >= 0
         ? ['Rear grips stronger than Front:', 'tail stays planted in fast turns!']
-        : (state[tag === 'CAR A' ? 'carA' : 'carB'].steer < 2
-          ? ['Equip Reinforced Steering Rack', 'to flip Rear > Front grip!']
-          : ['Lift off Gas (W) before turning', 'so rear tires keep lateral grip!']);
+        : (build.car.upgradeable === false
+          ? ['No Steering Rack slots available:', 'Lift off Gas (W) before turning!']
+          : (state[tag === 'CAR A' ? 'carA' : 'carB'].steer < 2
+            ? ['Equip Reinforced Steering Rack', 'to flip Rear > Front grip!']
+            : ['Lift off Gas (W) before turning', 'so rear tires keep lateral grip!']));
       ctx.fillText(tip1, bx + 10, 279);
       ctx.fillText(tip2, bx + 10, 294);
 
@@ -2111,15 +2137,30 @@ function renderCarsTable() {
 
   const tbody = document.getElementById('cars-tbody');
   tbody.innerHTML = list.map(c => {
+    const canUpg = c.upgradeable !== false;
     const t80s = c.sim_stock.t0_80 ? `${c.sim_stock.t0_80.toFixed(2)}s` : '—';
     const t80m = c.sim_full.t0_80 ? `${c.sim_full.t0_80.toFixed(2)}s` : '—';
     const uiStr = `${Math.round(c.ui_bars.speed * 100)} / ${Math.round(c.ui_bars.accel * 100)} / ${Math.round(c.ui_bars.handling * 100)}*`;
     const driveSub = c.id === 'royal_e_1' || c.id === 'longhorn_van_1'
       ? `${Math.round(c.drive_bias * 100)}/${Math.round((1 - c.drive_bias) * 100)} <span class="sub-val">(UI: RWD)</span>`
       : `${c.drive_label} <span class="sub-val">${Math.round(c.drive_bias * 100)}/${Math.round((1 - c.drive_bias) * 100)}</span>`;
+    const speedCell = canUpg
+      ? `${c.max_speed_kmh.toFixed(1)} → <strong>${c.max_speed_full_kmh.toFixed(1)}</strong>`
+      : `<strong>${c.max_speed_kmh.toFixed(1)}</strong> <span class="sub-val">Fixed</span>`;
+    const t80Cell = canUpg ? `${t80s} → <strong>${t80m}</strong>` : `<strong>${t80s}</strong>`;
+    const gripCell = canUpg
+      ? `${c.fw_lat_stiff.toFixed(2)}/${c.bw_lat_stiff.toFixed(2)} <div class="sub-val">Max ${c.fw_lat_full.toFixed(2)}/${c.bw_lat_full.toFixed(2)}</div>`
+      : `${c.fw_lat_stiff.toFixed(2)}/${c.bw_lat_stiff.toFixed(2)} <div class="sub-val">Fixed (No Augs)</div>`;
+    const storeCell = c.storage_lines_base === c.storage_lines_max
+      ? `<strong>${c.storage_lines_base * 6}</strong>`
+      : `${c.storage_lines_base * 6} → <strong>${c.storage_lines_max * 6}</strong>`;
+    const cargoCell = c.cargo_slots_base === c.cargo_slots_max
+      ? `<strong>${c.cargo_slots_base}</strong>`
+      : `${c.cargo_slots_base} → <strong>${c.cargo_slots_max}</strong>`;
+    const tierCls = c.tier === 'Police' ? 'class-badge tier-police' : 'class-badge';
     return `
       <tr data-car-id="${c.id}">
-        <td><span class="class-badge">${c.tier}</span></td>
+        <td><span class="${tierCls}">${c.tier}</span></td>
         <td>
           <div class="wep-cell">
             ${getCarImg(c, 'car-thumb')}
@@ -2127,14 +2168,14 @@ function renderCarsTable() {
           </div>
         </td>
         <td>${driveSub}</td>
-        <td class="num">${c.max_speed_kmh.toFixed(1)} → <strong>${c.max_speed_full_kmh.toFixed(1)}</strong></td>
-        <td class="num">${t80s} → <strong>${t80m}</strong></td>
+        <td class="num">${speedCell}</td>
+        <td class="num">${t80Cell}</td>
         <td class="num">${c.brake_acc.toFixed(1)} m/s²</td>
-        <td class="num">${c.fw_lat_stiff.toFixed(2)}/${c.bw_lat_stiff.toFixed(2)} <div class="sub-val">Max ${c.fw_lat_full.toFixed(2)}/${c.bw_lat_full.toFixed(2)}</div></td>
+        <td class="num">${gripCell}</td>
         <td class="num">${c.turn_radius0_m.toFixed(1)} m</td>
         <td class="num">${c.lat_bite_5deg.toFixed(3)}</td>
-        <td class="num">${c.storage_lines_base * 6} → <strong>${c.storage_lines_max * 6}</strong></td>
-        <td class="num">${c.cargo_slots_base} → <strong>${c.cargo_slots_max}</strong></td>
+        <td class="num">${storeCell}</td>
+        <td class="num">${cargoCell}</td>
         <td class="num faint">${uiStr}</td>
       </tr>
     `;
@@ -2146,6 +2187,9 @@ function renderCarsTable() {
       const side = e.shiftKey ? 'carB' : 'carA';
       const next = getCar(id);
       state[side].id = id;
+      if (next.upgradeable === false) {
+        state[side].ecu = 0; state[side].turbo = 0; state[side].cooling = 0; state[side].steer = 0; state[side].susp = 0;
+      }
       state[side].bags = Math.min(state[side].bags, next.storage_upg_slots * 3);
       state[side].cargo = Math.min(state[side].cargo, next.cargo_upg_slots * 2);
       renderVehiclesTab();
