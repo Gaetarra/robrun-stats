@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ROB RUN — Hidden Stats &amp; Mechanics DB (v0.7.0)</title>
-  <meta name="description" content="Open-source database of hidden weapon stats, recoil patterns, 20Hz spread, armor TTK, vehicle physics, and driving augmentation bonuses for ROB RUN." />
-  <link rel="stylesheet" href="./styles.css?v=19" />
+  <meta name="description" content="Open-source database of hidden weapon stats, recoil patterns, 20Hz spread, armor TTK, vehicle physics, driving augmentations, and Surrender to Feds valuation for ROB RUN." />
+  <link rel="stylesheet" href="./styles.css?v=22" />
 </head>
 <body>
   <header class="topbar">
@@ -27,6 +27,7 @@
         <button class="tab-btn active" data-tab="weapons" role="tab" aria-selected="true">Weapons DB</button>
         <button class="tab-btn" data-tab="compare" role="tab" aria-selected="false">Weapon 1v1 &amp; Recoil Lab</button>
         <button class="tab-btn" data-tab="vehicles" role="tab" aria-selected="false">Vehicles &amp; Augments</button>
+        <button class="tab-btn" data-tab="surrender" role="tab" aria-selected="false">Surrender to Feds</button>
         <button class="tab-btn" data-tab="mechanics" role="tab" aria-selected="false">Hidden Mechanics</button>
       </div>
     </nav>
@@ -377,7 +378,241 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 4: HIDDEN MECHANICS ==================== -->
+    <!-- ==================== TAB 4: SURRENDER TO FEDS ==================== -->
+    <section id="tab-surrender" class="tab-panel">
+      <div class="kpi-strip">
+        <div class="kpi-card">
+          <div class="kpi-label">Asset Rate</div>
+          <div class="kpi-value mono">$500,000 / yr</div>
+          <div class="kpi-sub">Integer floor — remainder lost</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Realm &amp; 24h Cap</div>
+          <div class="kpi-value mono">40 Years</div>
+          <div class="kpi-sub">$20.0M base · $16.0M with VIP</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">VIP Multiplier</div>
+          <div class="kpi-value mono" style="color:var(--emerald)">+25% Value</div>
+          <div class="kpi-sub">1.25× before dividing by $500k</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Debt Repayment Bonus</div>
+          <div class="kpi-value mono" style="color:var(--amber)">+10 Years</div>
+          <div class="kpi-sub">$1M one-time · bypasses 40-yr cap</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3>Surrender to Feds — Sentence &amp; Asset Valuation Calculator</h3>
+            <p class="hint">Exact v0.7.0 server formula: <code>min(40, floor(TotalAssets × (VIP ? 1.25 : 1) / 500,000))</code>. Both voluntary surrender and end-of-realm confiscation share <code>0</code> extra bonus years and the same <code>40/realm</code>, <code>40/24h</code>, and <code>1,200</code> lifetime limits.</p>
+          </div>
+          <div class="head-controls feds-presets">
+            <button type="button" class="btn btn-sm" data-fpreset="soltempra">+Buletti Soltempra ($10M)</button>
+            <button type="button" class="btn btn-sm" data-fpreset="heli">+Heli Garage ($500k)</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-fpreset="reset">Reset</button>
+          </div>
+        </div>
+
+        <div class="feds-calc-grid">
+          <div class="feds-inputs">
+            <div class="feds-field">
+              <label for="feds-cash">Clean Cash + Dirty Cash <span class="tag tag-emerald">100%</span></label>
+              <input id="feds-cash" type="number" min="0" step="50000" value="2500000" />
+              <span class="feds-help">Wallet, stash, bags, storage &amp; cash inside Money Laundering Workbench (1:1).</span>
+            </div>
+            <div class="feds-field">
+              <label for="feds-hud">Inventory &amp; Storage HUD Value <span class="tag tag-cyan">100% of HUD</span></label>
+              <input id="feds-hud" type="number" min="0" step="50000" value="1500000" />
+              <span class="feds-help">Your bag/storage HUD &amp; tooltips already show <code>SellPrice</code> (40% buy)—no second cut.</span>
+            </div>
+            <div class="feds-field">
+              <label for="feds-bought">Bought Cars, Helis, Buildings &amp; Furniture <span class="tag tag-amber">40% of Buy</span></label>
+              <input id="feds-bought" type="number" min="0" step="100000" value="2000000" />
+              <span class="feds-help">Enter dealer/shop <strong>purchase price</strong> (e.g. $10M Soltempra = $4M counted).</span>
+            </div>
+            <div class="feds-field">
+              <label for="feds-spent">Spent on Plots, Vendor Trees, Clan &amp; Bribes <span class="tag tag-cyan">100% Cash</span></label>
+              <input id="feds-spent" type="number" min="0" step="50000" value="500000" />
+              <span class="feds-help">Cash spent on land/settlements, vendor trees, clan value &amp; bribes is retained (40% for item fees).</span>
+            </div>
+            <div class="feds-toggles">
+              <label class="toggle-check">
+                <input id="feds-vip" type="checkbox" />
+                <span>VIP Active (+25% conversion bonus)</span>
+              </label>
+              <label class="toggle-check">
+                <input id="feds-debt" type="checkbox" />
+                <span>Paid $1,000,000 Debt (+10 one-time bonus yrs)</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="feds-summary">
+            <div class="feds-meter-head">
+              <strong>Progress Toward 40-Year Cap</strong>
+              <span id="feds-cap-lbl" class="mono muted">$5,300,000 / $20,000,000</span>
+            </div>
+            <div class="feds-bar">
+              <div class="feds-bar-base" id="feds-bar-base"></div>
+              <div class="feds-bar-vip" id="feds-bar-vip"></div>
+              <span class="qt-tick" style="left:25%">10y</span>
+              <span class="qt-tick" style="left:50%">20y</span>
+              <span class="qt-tick" style="left:75%">30y</span>
+            </div>
+            <div class="qt-ruler-legend" style="margin-bottom:12px">
+              <span><i class="qt-dot qt-dot-ping"></i>Base counted assets</span>
+              <span><i class="qt-dot" style="background:var(--emerald)"></i>VIP +25% bonus</span>
+            </div>
+
+            <div class="qt-readout">
+              <div class="qt-stat">
+                <span class="qt-stat-label">Counted Assets</span>
+                <strong id="feds-total" class="mono">$5,300,000</strong>
+                <span id="feds-total-sub" class="qt-stat-sub mono">Base $5.30M</span>
+              </div>
+              <div class="qt-stat">
+                <span class="qt-stat-label">Sentence Years</span>
+                <strong id="feds-years" class="mono" style="color:var(--emerald)">10 Years</strong>
+                <span id="feds-years-sub" class="qt-stat-sub mono">10 / 40 asset cap</span>
+              </div>
+              <div class="qt-stat">
+                <span class="qt-stat-label">Next Year Threshold</span>
+                <strong id="feds-next" class="mono">+$200,000</strong>
+                <span id="feds-next-sub" class="qt-stat-sub">$300,000 wasted remainder</span>
+              </div>
+            </div>
+
+            <div class="feds-haircut" id="feds-haircut">
+              <strong>Buy-vs-Hold Haircut:</strong> Buying a <code>$10,000,000</code> <strong>Buletti Soltempra</strong> or <strong>Romanov R8</strong> converts <code>$10M</code> cash (20 yrs) into <code>$4M</code> Feds value (8 yrs)—forfeiting <strong>$6,000,000 (12 years · 15 yrs with VIP)</strong> immediately!
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>What Money Is Kept (All 8 Counted Categories)</h3>
+              <p class="hint">Verified across <code>RealmAssetsValuesModel</code> &amp; <code>PlotExtension.CalculateAssetsValues</code>.</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table feds-table">
+              <thead>
+                <tr>
+                  <th>Asset Category</th>
+                  <th class="num">Counted Rate</th>
+                  <th>Notes</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Clean Cash &amp; Dirty Cash</strong></td>
+                  <td class="num"><span class="tag tag-emerald">100%</span></td>
+                  <td class="muted">Wallet, stash, bags, storages, plus both dirty &amp; clean cash inside the <strong>Money Laundering Workbench</strong>.</td>
+                </tr>
+                <tr>
+                  <td><strong>Lottery Tickets &amp; Chips</strong></td>
+                  <td class="num"><span class="tag tag-emerald">100%</span></td>
+                  <td class="muted"><code>cash_1</code>, <code>lottery_ticket_*</code>, and <code>roulette_chip_*</code> use the <code>1.00</code> cash sell modifier.</td>
+                </tr>
+                <tr>
+                  <td><strong>Items in Bags, Boxes &amp; Trunks</strong></td>
+                  <td class="num"><span class="tag tag-cyan">40% Buy</span></td>
+                  <td class="muted">Equals <strong>100% of HUD / tooltip value</strong>. Covers player gear, backpack, stash, safes, plot containers, vehicle <em>item</em> trunks, Collection Table, and Defense Block.</td>
+                </tr>
+                <tr>
+                  <td><strong>Cars, Helis &amp; Car Upgrades</strong></td>
+                  <td class="num"><span class="tag tag-amber">40% Buy</span></td>
+                  <td class="muted">Garage cars, helicopters, and installed driving augmentations all value at <code>0.40×</code> purchase price.</td>
+                </tr>
+                <tr>
+                  <td><strong>Buildings &amp; Furniture</strong></td>
+                  <td class="num"><span class="tag tag-amber">40% Buy</span></td>
+                  <td class="muted">Main building, outbuildings, compound wall, placed shelves, workbenches, and installed workbench upgrades.</td>
+                </tr>
+                <tr>
+                  <td><strong>Land, Vendor Trees, Clan &amp; Bribes</strong></td>
+                  <td class="num"><span class="tag tag-emerald">100% Cash</span></td>
+                  <td class="muted">Plots, settlements, vendor tree unlocks, clan value, and bribes retain 100% of cash costs (40% of item fees).</td>
+                </tr>
+                <tr>
+                  <td><strong>Low-Ratio Exceptions</strong></td>
+                  <td class="num"><span class="tag tag-rose">0–20%</span></td>
+                  <td class="muted">Gas grenades <strong>20%</strong> · Keys, drills, police badges, cop radio &amp; partial consumables <strong>10%</strong> · Starter/free items <strong>0%</strong>.</td>
+                </tr>
+                <tr>
+                  <td><strong>B-Coins (Premium)</strong></td>
+                  <td class="num"><span class="tag">Untouched</span></td>
+                  <td class="muted">Never seized by Feds and never converted into years.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>The $0 Cargo &amp; Grow Room Trap</h3>
+              <p class="hint"><strong>Critical:</strong> Unopened cargo and growing/mature Grow Room plants are completely skipped by <code>CalculateAssetsValues</code>—clear them before surrendering!</p>
+            </div>
+          </div>
+          <div class="callout feds-warn-callout">
+            <strong>Always harvest, open, or sell cargo before hitting Surrender!</strong> Every crate left on shelves, in workbenches, or in vehicle cargo trunks—and every weed plant sitting in the Grow Room—counts for <strong>$0</strong>.
+          </div>
+          <div class="table-wrap">
+            <table class="data-table feds-table">
+              <thead>
+                <tr>
+                  <th>Base Location</th>
+                  <th>Counts (40% Buy)</th>
+                  <th>Counts for $0</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Grow Room &amp; Lab Freezer</strong></td>
+                  <td class="muted">Garden Bed / Freezer + speedup upgrades</td>
+                  <td><strong style="color:var(--rose)">All weed plants &amp; cargo inside</strong> (both growing <em>and</em> 100% mature!). Harvest first to convert into <code>bush_drugs_1..3</code> items.</td>
+                </tr>
+                <tr>
+                  <td><strong>Shelving Racks</strong></td>
+                  <td class="muted">Shelf rack furniture only</td>
+                  <td><strong style="color:var(--rose)">Every cargo box on shelves</strong> (<code>CargoInventory</code> is never read).</td>
+                </tr>
+                <tr>
+                  <td><strong>Cargo Open Workbench</strong></td>
+                  <td class="muted">Bench + upgrades + <strong>already-opened</strong> slot items (<code>IsOpen</code>)</td>
+                  <td><strong style="color:var(--rose)">Unopened or still-opening crates</strong>.</td>
+                </tr>
+                <tr>
+                  <td><strong>Exchange &amp; Production Benches</strong></td>
+                  <td class="muted">Bench + installed upgrades</td>
+                  <td><strong style="color:var(--rose)">All cargo crates inside slots &amp; output slots</strong>.</td>
+                </tr>
+                <tr>
+                  <td><strong>Parked Car / Heli Trunks</strong></td>
+                  <td class="muted">Normal item trunk inventory</td>
+                  <td><strong style="color:var(--rose)">Cargo crates in vehicle cargo trunks</strong>.</td>
+                </tr>
+                <tr>
+                  <td><strong>Money Laundering Bench</strong></td>
+                  <td class="muted"><strong style="color:var(--emerald)">Safe (100% Cash)</strong> + upgrades (40%)</td>
+                  <td class="muted">None — both dirty &amp; finished clean cash inside count in full.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: HIDDEN MECHANICS ==================== -->
     <section id="tab-mechanics" class="tab-panel">
       <div class="mechanics-grid">
         <article class="card mech-card">
@@ -433,6 +668,129 @@
           <h3>Paint-Color Handling Bug &amp; Fake RWD Labels</h3>
           <p>All paint variants of a car share <strong>identical physics</strong>, but only paint variant <code>#1</code> has its dealership Handling bar filled in (e.g., Titan <code>#1</code> = <code>60</code>, Royal E <code>#1</code> = <code>50</code>, Soltempra <code>#1</code> = <code>40</code>)—every other paint color (<code>#2+</code>) falls back to a default <strong><code>10%</code> Handling bar</strong>! Also, <strong>Royal E</strong> (<code>37% F / 63% R</code>) and <strong>Longhorn Van</strong> (<code>16% F / 84% R</code>) are labeled <em>Rear-Wheel Drive</em> in the dealership even though both actually run <strong>rear-biased AWD</strong> in engine physics.</p>
         </article>
+
+        <article class="card mech-card mech-card-wide">
+          <div class="mech-wide-grid">
+            <div class="mech-wide-copy">
+              <span class="tag tag-emerald">Inventory · Quick-Transfer</span>
+              <h3>Why Holding <code>G</code> Speed Jumps With FPS &amp; Ping (50 ms Tick Ceiling)</h3>
+              <p>There is <strong>zero client cooldown timer</strong> on quick-transfer. Both <strong><code>G</code>-hold</strong> and <strong><code>CTRL+LMB</code></strong> feed the same serial 1-in-flight FIFO queue waiting for each server reply. (<code>CTRL+LMB</code> feels far worse because <code>OnPointerUp</code> drops clicks on any mouse drag, cursor leave, hold <code>&ge; 200 ms</code>, or blocked-slot click.)</p>
+              <p style="margin-top:8px">Because the client clears the finished slot and dispatches the next move in reverse per-frame updater order, every item wastes <strong>2–3 client frames</strong> (<code>2&Delta;t</code>–<code>3&Delta;t</code>) on top of network <code>RTT</code> + <code>~1 ms</code> ENet polling. The server runs at fixed <strong>20 Hz (<code>50 ms</code>)</strong>, snapping each item up to the next <code>50 ms</code> multiple—so crossing <code>50 ms</code> total loop time instantly cuts speed from <strong>20/s to 10/s</strong>! Any ping <code>&ge; 50 ms</code> hard-caps normal containers to <code>10 items/s</code>.</p>
+              <p style="margin-top:8px"><strong>Quirks:</strong> Partial-stack top-ups skip 1 wasted frame (<code>1&Delta;t</code>–<code>2&Delta;t</code>); <strong>Take All</strong> sends 1 batch RPC; and <code>Roulette</code>, <code>Collection</code>, <code>DefenseBlock</code>, and <code>SpecialModule</code> slots omit server-wait blocking entirely, firing every 2 client frames.</p>
+            </div>
+
+            <div class="qt-calc" id="qt-calc">
+              <div class="qt-calc-head">
+                <strong>Quick-Transfer Speed Calculator</strong>
+                <span class="mono muted" style="font-size:11.5px">ceil((RTT + frames + 1 ms) / 50 ms)</span>
+              </div>
+              <div class="qt-sliders">
+                <div class="slider-group">
+                  <label for="qt-fps">Client FPS: <strong id="qt-fps-val" class="mono">144 FPS (6.9 ms/f)</strong></label>
+                  <input id="qt-fps" type="range" min="30" max="240" step="1" value="144" />
+                </div>
+                <div class="slider-group">
+                  <label for="qt-ping">Network Ping (RTT): <strong id="qt-ping-val" class="mono">20 ms</strong></label>
+                  <input id="qt-ping" type="range" min="5" max="150" step="1" value="20" />
+                </div>
+              </div>
+              <label class="toggle-check toggle-check-sm" style="margin-top:8px">
+                <input id="qt-partial" type="checkbox" />
+                <span>Partial-stack top-up (&minus;1 wasted client frame)</span>
+              </label>
+
+              <div class="qt-ruler-wrap">
+                <div class="qt-ruler-bar" id="qt-ruler-bar">
+                  <div class="qt-seg qt-seg-ping" id="qt-seg-ping"></div>
+                  <div class="qt-seg qt-seg-frame" id="qt-seg-frame"></div>
+                  <div class="qt-seg qt-seg-jitter" id="qt-seg-jitter"></div>
+                  <span class="qt-tick" style="left:25%">50ms</span>
+                  <span class="qt-tick" style="left:50%">100ms</span>
+                  <span class="qt-tick" style="left:75%">150ms</span>
+                </div>
+                <div class="qt-ruler-legend">
+                  <span><i class="qt-dot qt-dot-ping"></i>Ping + ENet</span>
+                  <span><i class="qt-dot qt-dot-frame"></i>Guaranteed stall</span>
+                  <span><i class="qt-dot qt-dot-jitter"></i>+1f arrival phase</span>
+                </div>
+              </div>
+
+              <div class="qt-readout">
+                <div class="qt-stat">
+                  <span class="qt-stat-label">Effective Rate</span>
+                  <strong id="qt-rate" class="mono">20.0 items/s</strong>
+                  <span id="qt-ms" class="qt-stat-sub mono">50 ms/item</span>
+                </div>
+                <div class="qt-stat">
+                  <span class="qt-stat-label">Server Tick Tier</span>
+                  <strong id="qt-tier" class="mono">1 tick (50 ms)</strong>
+                  <span id="qt-loop" class="qt-stat-sub mono">Loop: 34.9–41.8 ms</span>
+                </div>
+                <div class="qt-stat">
+                  <span class="qt-stat-label">Next Faster Tier</span>
+                  <strong id="qt-next" class="mono">Max 20/s reached</strong>
+                  <span id="qt-next-sub" class="qt-stat-sub">Normal container cap</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="card mech-card mech-card-wide">
+          <div class="crypto-wide-grid">
+            <div class="mech-wide-copy">
+              <span class="tag tag-violet">Unreleased · v0.7.0 Prototype</span>
+              <h3>Crypto Farm Outbuilding &amp; GPU Mining Rigs (In Development)</h3>
+              <p>An unannounced <strong>Crypto Farm</strong> outbuilding (<code>crypto_farm_1</code>) and mining rig workbench (<code>crypto_workbench_1</code>) are partially wired inside v0.7.0. The <strong>Power Line</strong> (<code>crypto_1</code>) settlement bonus explicitly labels the feature: <em>&ldquo;Increased graphics card performance (in development).&rdquo;</em></p>
+              <p style="margin-top:8px"><strong>Mines items, not B-Coins:</strong> Despite the name, rigs do <strong>not</strong> mint premium B-Coin currency—they output a sellable <code>crypto_wallet</code> inventory item. Slotted GPUs (<code>video_card_1</code>) lose durability as they mine until burning out into <code>broken_video_card</code>, mitigated by cooling upgrades and boosted by speedup modules.</p>
+              <p style="margin-top:8px"><strong>3D Prototype Model:</strong> While a standalone interactable rig prefab isn't built yet, the full 3D outbuilding prototype (<code>outbuilding_crypto_Runtime</code>) ships in v0.7.0—two joined shipping containers, 6 solar panels, rooftop HVAC ducts, wall exhaust fans, floor cables, an outdoor generator, and draft 4U triple-fan GPU server racks with glowing status LEDs.</p>
+
+              <div class="qt-readout" style="margin-top:14px">
+                <div class="qt-stat">
+                  <span class="qt-stat-label">Mined Output</span>
+                  <strong class="mono" style="color:var(--cyan)">crypto_wallet</strong>
+                  <span class="qt-stat-sub">Inventory item (not B-Coin)</span>
+                </div>
+                <div class="qt-stat">
+                  <span class="qt-stat-label">GPU (video_card_1)</span>
+                  <strong class="mono">Power 10 · 100 Dur</strong>
+                  <span class="qt-stat-sub">Burns into broken_video_card</span>
+                </div>
+                <div class="qt-stat">
+                  <span class="qt-stat-label">Rig Upgrades</span>
+                  <strong class="mono" style="color:var(--emerald)">+10% Spd · &minus;10% Wear</strong>
+                  <span class="qt-stat-sub">speedup_1 &amp; cooling_1</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="crypto-viewer-box">
+              <div class="crypto-viewer-bar">
+                <div class="segmented segmented-sm" id="crypto-cam-modes">
+                  <button type="button" data-cmode="ext">Exterior</button>
+                  <button type="button" data-cmode="cut" class="active">Cutaway</button>
+                  <button type="button" data-cmode="rigs">Mining Racks</button>
+                </div>
+                <div class="crypto-viewer-opts">
+                  <label class="toggle-check toggle-check-sm">
+                    <input id="crypto-shell" type="checkbox" />
+                    <span>Shell</span>
+                  </label>
+                  <label class="toggle-check toggle-check-sm">
+                    <input id="crypto-spin" type="checkbox" checked />
+                    <span>Spin</span>
+                  </label>
+                  <span id="crypto-tris" class="mono faint" style="font-size:11px">Loading 3D…</span>
+                </div>
+              </div>
+              <div class="crypto-canvas-wrap">
+                <canvas id="canvas-crypto-3d"></canvas>
+                <span class="crypto-badge crypto-badge-tr mono">outbuilding_crypto_Runtime</span>
+                <span class="crypto-badge crypto-badge-bl">Drag to orbit · Scroll to zoom · Right-drag to pan</span>
+              </div>
+            </div>
+          </div>
+        </article>
       </div>
     </section>
   </main>
@@ -444,6 +802,6 @@
     </div>
   </footer>
 
-  <script type="module" src="./app.js?v=19"></script>
+  <script type="module" src="./app.js?v=22"></script>
 </body>
 </html>

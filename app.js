@@ -141,6 +141,8 @@ async function init() {
   setupWeaponsTab();
   setupCompareTab();
   setupVehiclesTab();
+  setupSurrenderCalc();
+  setupQuickTransferCalc();
   setupCanvasInteractions();
 
   renderWeaponsTab();
@@ -167,6 +169,7 @@ function setupTabs() {
       });
       if (target === 'compare') requestAnimationFrame(renderCompareCanvases);
       if (target === 'vehicles') requestAnimationFrame(renderCarCanvases);
+      setCryptoFarmActive(target === 'mechanics');
     });
   });
 }
@@ -3210,6 +3213,580 @@ function renderCarsTable() {
       document.getElementById('tab-vehicles').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   });
+}
+
+function setupSurrenderCalc() {
+  const cashEl = document.getElementById('feds-cash');
+  const hudEl = document.getElementById('feds-hud');
+  const boughtEl = document.getElementById('feds-bought');
+  const spentEl = document.getElementById('feds-spent');
+  const vipEl = document.getElementById('feds-vip');
+  const debtEl = document.getElementById('feds-debt');
+  if (!cashEl || !hudEl || !boughtEl || !spentEl || !vipEl || !debtEl) return;
+
+  const YEAR_VALUE = 500000;
+  const MAX_ASSET_YEARS = 40;
+  const CAP_VALUE = YEAR_VALUE * MAX_ASSET_YEARS; // $20,000,000
+  const fmtMoney = n => `$${Math.round(n).toLocaleString('en-US')}`;
+  const fmtShort = n => n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : `$${Math.round(n / 1e3).toLocaleString('en-US')}k`;
+
+  const update = () => {
+    const cash = Math.max(0, +cashEl.value || 0);
+    const hud = Math.max(0, +hudEl.value || 0);
+    const bought = Math.max(0, +boughtEl.value || 0);
+    const spent = Math.max(0, +spentEl.value || 0);
+    const isVip = vipEl.checked;
+    const hasDebt = debtEl.checked;
+
+    const boughtCounted = Math.floor(bought * 0.4);
+    const baseAssets = cash + hud + boughtCounted + spent;
+    const totalAssets = isVip ? Math.floor(baseAssets * 1.25) : baseAssets;
+    const vipBonus = totalAssets - baseAssets;
+
+    const assetYears = Math.min(MAX_ASSET_YEARS, Math.floor(totalAssets / YEAR_VALUE));
+    const totalYears = assetYears + (hasDebt ? 10 : 0);
+
+    document.getElementById('feds-cap-lbl').textContent = `${fmtMoney(totalAssets)} / ${fmtMoney(CAP_VALUE)}`;
+
+    const basePct = Math.min(100, (baseAssets / CAP_VALUE) * 100);
+    const vipPct = Math.min(100 - basePct, (vipBonus / CAP_VALUE) * 100);
+    document.getElementById('feds-bar-base').style.width = `${basePct.toFixed(2)}%`;
+    document.getElementById('feds-bar-vip').style.width = `${vipPct.toFixed(2)}%`;
+
+    document.getElementById('feds-total').textContent = fmtMoney(totalAssets);
+    document.getElementById('feds-total-sub').textContent = isVip
+      ? `Base ${fmtShort(baseAssets)} + ${fmtShort(vipBonus)} VIP`
+      : `Bought: ${fmtShort(boughtCounted)} (40% of ${fmtShort(bought)})`;
+
+    const yrEl = document.getElementById('feds-years');
+    yrEl.textContent = `${totalYears} Year${totalYears === 1 ? '' : 's'}`;
+    yrEl.style.color = assetYears >= MAX_ASSET_YEARS ? 'var(--amber)' : 'var(--emerald)';
+    document.getElementById('feds-years-sub').textContent = hasDebt
+      ? `${assetYears} / 40 cap + 10 debt`
+      : `${assetYears} / 40 asset cap`;
+
+    const nextEl = document.getElementById('feds-next');
+    const nextSub = document.getElementById('feds-next-sub');
+    if (assetYears >= MAX_ASSET_YEARS) {
+      const excess = totalAssets - CAP_VALUE;
+      nextEl.textContent = '40-yr cap reached';
+      nextEl.style.color = 'var(--amber)';
+      nextSub.textContent = excess > 0 ? `${fmtMoney(excess)} over cap (uncounted)` : 'Exact cap hit ($0 wasted)';
+    } else {
+      const rem = totalAssets % YEAR_VALUE;
+      const needTotal = YEAR_VALUE - rem;
+      const needBase = isVip ? Math.ceil(needTotal / 1.25) : needTotal;
+      nextEl.textContent = `+${fmtMoney(needBase)}`;
+      nextEl.style.color = 'var(--cyan)';
+      nextSub.textContent = isVip
+        ? `base cash for Yr ${assetYears + 1} (${fmtMoney(rem)} rem)`
+        : `for Year ${assetYears + 1} (${fmtMoney(rem)} remainder)`;
+    }
+
+    const haircutEl = document.getElementById('feds-haircut');
+    if (bought > 0) {
+      const lostCash = bought - boughtCounted;
+      const lostYrs = ((isVip ? lostCash * 1.25 : lostCash) / YEAR_VALUE).toFixed(1);
+      haircutEl.innerHTML = `<strong>Buy-vs-Hold Haircut:</strong> Your <code>${fmtMoney(bought)}</code> in bought vehicles/buildings/furniture counts for <code>${fmtMoney(boughtCounted)}</code> (40%)—a <strong>${fmtMoney(lostCash)} (${lostYrs} yrs${isVip ? ' w/ VIP' : ''})</strong> haircut compared to holding cash.`;
+    } else {
+      haircutEl.innerHTML = `<strong>Buy-vs-Hold Haircut:</strong> Buying a <code>$10,000,000</code> <strong>Buletti Soltempra</strong> or <strong>Romanov R8</strong> converts <code>$10M</code> cash (20 yrs) into <code>$4M</code> Feds value (8 yrs)—forfeiting <strong>$6,000,000 (12 years · 15 yrs with VIP)</strong> immediately!`;
+    }
+  };
+
+  [cashEl, hudEl, boughtEl, spentEl].forEach(el => el.addEventListener('input', update));
+  [vipEl, debtEl].forEach(el => el.addEventListener('change', update));
+  document.querySelectorAll('[data-fpreset]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const p = btn.dataset.fpreset;
+      if (p === 'soltempra') boughtEl.value = (+boughtEl.value || 0) + 10000000;
+      else if (p === 'heli') boughtEl.value = (+boughtEl.value || 0) + 500000;
+      else if (p === 'reset') {
+        cashEl.value = 0; hudEl.value = 0; boughtEl.value = 0; spentEl.value = 0;
+        vipEl.checked = false; debtEl.checked = false;
+      }
+      update();
+    });
+  });
+  update();
+}
+
+function setupQuickTransferCalc() {
+  const fpsEl = document.getElementById('qt-fps');
+  const pingEl = document.getElementById('qt-ping');
+  const partEl = document.getElementById('qt-partial');
+  if (!fpsEl || !pingEl || !partEl) return;
+
+  const update = () => {
+    const fps = +fpsEl.value;
+    const ping = +pingEl.value;
+    const stallFrames = partEl.checked ? 1 : 2;
+    const dt = 1000 / fps;
+    const enet = 1.0;
+
+    document.getElementById('qt-fps-val').textContent = `${fps} FPS (${dt.toFixed(1)} ms/f)`;
+    document.getElementById('qt-ping-val').textContent = `${ping} ms`;
+
+    const minLoop = ping + stallFrames * dt + enet;
+    const maxLoop = ping + (stallFrames + 1) * dt + enet;
+    const minTicks = Math.max(1, Math.ceil(minLoop / 50));
+    const maxTicks = Math.max(1, Math.ceil(maxLoop / 50));
+
+    // Exact uniform arrival-phase integration over w in [0, dt)
+    let sumMs = 0;
+    const samples = 200;
+    for (let i = 0; i < samples; i++) {
+      const loop = minLoop + ((i + 0.5) / samples) * dt;
+      sumMs += Math.max(1, Math.ceil(loop / 50)) * 50;
+    }
+    const avgMs = sumMs / samples;
+    const rate = 1000 / avgMs;
+
+    const rateEl = document.getElementById('qt-rate');
+    rateEl.textContent = `${rate.toFixed(1)} items/s`;
+    rateEl.style.color = avgMs <= 55 ? 'var(--emerald)' : avgMs <= 105 ? 'var(--cyan)' : avgMs <= 155 ? 'var(--amber)' : 'var(--rose)';
+
+    document.getElementById('qt-ms').textContent = minTicks === maxTicks
+      ? `${minTicks * 50} ms/item`
+      : `${avgMs.toFixed(0)} ms avg (${minTicks * 50}–${maxTicks * 50})`;
+
+    document.getElementById('qt-tier').textContent = minTicks === maxTicks
+      ? `${minTicks} tick${minTicks > 1 ? 's' : ''} (${minTicks * 50} ms)`
+      : `${minTicks}–${maxTicks} ticks (jitter)`;
+    document.getElementById('qt-loop').textContent = `Loop: ${minLoop.toFixed(1)}–${maxLoop.toFixed(1)} ms`;
+
+    // Ruler segments (200 ms full scale)
+    const scale = 200;
+    const pingW = Math.min(100, ((ping + enet) / scale) * 100);
+    const frameW = Math.min(100 - pingW, ((stallFrames * dt) / scale) * 100);
+    const jitterW = Math.min(100 - pingW - frameW, (dt / scale) * 100);
+    document.getElementById('qt-seg-ping').style.width = `${pingW.toFixed(2)}%`;
+    document.getElementById('qt-seg-frame').style.width = `${frameW.toFixed(2)}%`;
+    document.getElementById('qt-seg-jitter').style.width = `${jitterW.toFixed(2)}%`;
+
+    // Next faster locked tick tier calculation
+    const nextEl = document.getElementById('qt-next');
+    const nextSub = document.getElementById('qt-next-sub');
+    if (maxTicks === 1) {
+      nextEl.textContent = 'Max 20/s locked';
+      nextEl.style.color = 'var(--emerald)';
+      nextSub.textContent = '20 Hz server tick ceiling';
+    } else {
+      const targetTicks = minTicks < maxTicks ? minTicks : maxTicks - 1;
+      const targetMs = targetTicks * 50;
+      const budget = targetMs - ping - enet;
+      if (budget <= 0) {
+        nextEl.textContent = `Need < ${targetMs - 1} ms ping`;
+        nextEl.style.color = 'var(--rose)';
+        nextSub.textContent = `Ping blocks ${targetMs} ms (${(1000 / targetMs).toFixed(1)}/s)`;
+      } else {
+        const reqFps = Math.ceil(((stallFrames + 1) * 1000) / budget);
+        if (reqFps > 360) {
+          nextEl.textContent = `Lower ping (< ${Math.max(5, Math.floor(targetMs - (stallFrames + 1) * dt - enet))} ms)`;
+          nextEl.style.color = 'var(--amber)';
+          nextSub.textContent = `Would need ${reqFps} FPS at ${ping} ms ping`;
+        } else {
+          nextEl.textContent = `Need ≥ ${reqFps} FPS`;
+          nextEl.style.color = 'var(--cyan)';
+          nextSub.textContent = `Locks ${targetMs} ms (${(1000 / targetMs).toFixed(1)}/s)`;
+        }
+      }
+    }
+  };
+
+  fpsEl.addEventListener('input', update);
+  pingEl.addEventListener('input', update);
+  partEl.addEventListener('change', update);
+  update();
+}
+
+// ==================== UNRELEASED CRYPTO FARM 3D VIEWER (LAZY WEBGL) ====================
+const crypto3d = {
+  initPromise: null,
+  active: false,
+  rafId: 0,
+  startLoop: null
+};
+
+function setCryptoFarmActive(isActive) {
+  crypto3d.active = isActive;
+  if (isActive) {
+    if (!crypto3d.initPromise) {
+      crypto3d.initPromise = initCryptoFarm3D().catch(err => {
+        const lbl = document.getElementById('crypto-tris');
+        if (lbl) lbl.textContent = '3D load error';
+        console.error('Crypto 3D viewer error:', err);
+      });
+    } else if (crypto3d.startLoop && !crypto3d.rafId) {
+      crypto3d.startLoop();
+    }
+  } else if (crypto3d.rafId) {
+    cancelAnimationFrame(crypto3d.rafId);
+    crypto3d.rafId = 0;
+  }
+}
+
+async function initCryptoFarm3D() {
+  const canvas = document.getElementById('canvas-crypto-3d');
+  const statusEl = document.getElementById('crypto-tris');
+  const chkShell = document.getElementById('crypto-shell');
+  const chkSpin = document.getElementById('crypto-spin');
+  const modeWrap = document.getElementById('crypto-cam-modes');
+  if (!canvas || !modeWrap) return;
+
+  const gl = canvas.getContext('webgl', { antialias: true, alpha: false, preserveDrawingBuffer: true });
+  if (!gl) {
+    if (statusEl) statusEl.textContent = 'WebGL unavailable';
+    return;
+  }
+
+  const PACKED = await fetch('./data/crypto_farm_3d.json').then(r => {
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json();
+  });
+
+  // Decompress gzipped Int16 instanced binary via native DecompressionStream
+  const rawBinStr = atob(PACKED.bin);
+  const gzBytes = new Uint8Array(rawBinStr.length);
+  for (let i = 0; i < rawBinStr.length; i++) gzBytes[i] = rawBinStr.charCodeAt(i);
+  const ds = new DecompressionStream('gzip');
+  const writer = ds.writable.getWriter();
+  writer.write(gzBytes);
+  writer.close();
+  const ab = await new Response(ds.readable).arrayBuffer();
+  const dv = new DataView(ab);
+  let off = 0;
+
+  const nMeshes = dv.getUint16(off, true); off += 2;
+  const meshes = [];
+  for (let m = 0; m < nMeshes; m++) {
+    const nVerts = dv.getUint16(off, true); off += 2;
+    const hasUV = dv.getUint8(off); off += 1;
+    const nSubs = dv.getUint8(off); off += 1;
+    const sc = dv.getFloat32(off, true); off += 4;
+    const verts = new Float32Array(nVerts * 3);
+    for (let i = 0; i < nVerts * 3; i++) { verts[i] = dv.getInt16(off, true) * sc; off += 2; }
+    let uvs = null;
+    if (hasUV) {
+      uvs = new Float32Array(nVerts * 2);
+      for (let i = 0; i < nVerts * 2; i++) { uvs[i] = dv.getInt16(off, true) / 10000.0; off += 2; }
+    }
+    const subs = [];
+    for (let s = 0; s < nSubs; s++) {
+      const nIdx = dv.getUint16(off, true); off += 2;
+      const idx = new Uint16Array(nIdx);
+      for (let i = 0; i < nIdx; i++) { idx[i] = dv.getUint16(off, true); off += 2; }
+      subs.push(idx);
+    }
+    meshes.push({ verts, uvs, subs });
+  }
+
+  const nInst = dv.getUint16(off, true); off += 2;
+  const instances = [];
+  for (let i = 0; i < nInst; i++) {
+    const mid = dv.getUint16(off, true); off += 2;
+    const si = dv.getUint8(off); off += 1;
+    const ly = dv.getUint8(off); off += 1;
+    const mat = dv.getUint16(off, true); off += 2;
+    const m12 = new Float32Array(12);
+    for (let k = 0; k < 12; k++) { m12[k] = dv.getInt16(off, true) / 1000.0; off += 2; }
+    instances.push({ mid, si, ly, mat, m12 });
+  }
+
+  // Batch world-transformed triangles by (layer, mat) with flat architectural normals
+  const batches = new Map();
+  let totalTris = 0;
+  for (const inst of instances) {
+    const mesh = meshes[inst.mid];
+    const idx = mesh.subs[inst.si];
+    if (!idx || !idx.length) continue;
+    const mat = PACKED.mats[inst.mat];
+    const key = `${inst.ly}_${inst.mat}`;
+    let b = batches.get(key);
+    if (!b) {
+      b = { ly: inst.ly, c: [mat[0], mat[1], mat[2]], e: mat[3], texKey: mat[4], pos: [], nor: [], uv: [] };
+      batches.set(key, b);
+    }
+    const m = inst.m12;
+    const vs = mesh.verts;
+    const uvs = mesh.uvs;
+    const hasTex = Boolean(mat[4] && uvs);
+    for (let t = 0; t < idx.length; t += 3) {
+      const i0 = idx[t] * 3, i1 = idx[t + 1] * 3, i2 = idx[t + 2] * 3;
+      const x0 = -(m[0] * vs[i0] + m[1] * vs[i0 + 1] + m[2] * vs[i0 + 2] + m[3]);
+      const y0 = m[4] * vs[i0] + m[5] * vs[i0 + 1] + m[6] * vs[i0 + 2] + m[7];
+      const z0 = m[8] * vs[i0] + m[9] * vs[i0 + 1] + m[10] * vs[i0 + 2] + m[11];
+
+      const x1 = -(m[0] * vs[i1] + m[1] * vs[i1 + 1] + m[2] * vs[i1 + 2] + m[3]);
+      const y1 = m[4] * vs[i1] + m[5] * vs[i1 + 1] + m[6] * vs[i1 + 2] + m[7];
+      const z1 = m[8] * vs[i1] + m[9] * vs[i1 + 1] + m[10] * vs[i1 + 2] + m[11];
+
+      const x2 = -(m[0] * vs[i2] + m[1] * vs[i2 + 1] + m[2] * vs[i2 + 2] + m[3]);
+      const y2 = m[4] * vs[i2] + m[5] * vs[i2 + 1] + m[6] * vs[i2 + 2] + m[7];
+      const z2 = m[8] * vs[i2] + m[9] * vs[i2 + 1] + m[10] * vs[i2 + 2] + m[11];
+
+      const ax = x1 - x0, ay = y1 - y0, az = z1 - z0;
+      const bx = x2 - x0, by = y2 - y0, bz = z2 - z0;
+      let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+      const nl = Math.hypot(nx, ny, nz) || 1;
+      nx /= nl; ny /= nl; nz /= nl;
+
+      b.pos.push(x0, y0, z0, x1, y1, z1, x2, y2, z2);
+      b.nor.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+      if (hasTex) {
+        const u0 = idx[t] * 2, u1 = idx[t + 1] * 2, u2 = idx[t + 2] * 2;
+        b.uv.push(uvs[u0], uvs[u0 + 1], uvs[u1], uvs[u1 + 1], uvs[u2], uvs[u2 + 1]);
+      } else {
+        b.uv.push(0, 0, 0, 0, 0, 0);
+      }
+      totalTris++;
+    }
+  }
+  if (statusEl) statusEl.textContent = `${totalTris.toLocaleString()} tris`;
+
+  const mkProg = (vs, fs) => {
+    const p = gl.createProgram();
+    for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      gl.attachShader(p, sh);
+    }
+    gl.linkProgram(p);
+    return p;
+  };
+
+  const prog = mkProg(
+    `attribute vec3 aPos; attribute vec3 aNor; attribute vec2 aUV;
+     uniform mat4 uMVP;
+     varying vec3 vNor; varying vec3 vWorld; varying vec2 vUV;
+     void main() { vWorld = aPos; vNor = aNor; vUV = aUV; gl_Position = uMVP * vec4(aPos, 1.0); }`,
+    `precision mediump float;
+     varying vec3 vNor; varying vec3 vWorld; varying vec2 vUV;
+     uniform vec3 uColor; uniform float uEmissive; uniform float uUseTex;
+     uniform float uPulse; uniform float uClipY; uniform sampler2D uTex;
+     void main() {
+       if (vWorld.y > uClipY) discard;
+       vec3 N = normalize(vNor);
+       if (!gl_FrontFacing) N = -N;
+       float d1 = max(dot(N, normalize(vec3(0.55, 0.85, 0.45))), 0.0);
+       float d2 = max(dot(N, normalize(vec3(-0.65, 0.35, -0.55))), 0.0);
+       float hemi = 0.5 + 0.5 * N.y;
+       vec3 base = uUseTex > 0.5 ? texture2D(uTex, vUV).rgb : uColor;
+       vec3 lit = base * (mix(vec3(0.24, 0.27, 0.33), vec3(0.42, 0.46, 0.52), hemi)
+                         + vec3(0.76, 0.73, 0.68) * d1 + vec3(0.26, 0.34, 0.48) * d2);
+       lit *= clamp(0.72 + 0.28 * (vWorld.y + 0.15) / 1.4, 0.72, 1.0);
+       if (uEmissive > 0.5) lit = uColor * (0.85 + 0.45 * uPulse);
+       gl_FragColor = vec4(pow(clamp(lit, 0.0, 1.0), vec3(0.92)), 1.0);
+     }`
+  );
+  const gProg = mkProg(
+    `attribute vec3 aPos; uniform mat4 uMVP; void main() { gl_Position = uMVP * vec4(aPos, 1.0); }`,
+    `precision mediump float; uniform vec4 uCol; void main() { gl_FragColor = uCol; }`
+  );
+
+  const glTex = {};
+  for (const [k, url] of Object.entries(PACKED.tex)) {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([40, 45, 52, 255]));
+    const img = new Image();
+    img.onload = () => {
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    };
+    img.src = url;
+    glTex[k] = t;
+  }
+
+  const drawList = [];
+  for (const b of batches.values()) {
+    const pBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, pBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(b.pos), gl.STATIC_DRAW);
+    const nBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, nBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(b.nor), gl.STATIC_DRAW);
+    const uBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, uBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(b.uv), gl.STATIC_DRAW);
+    drawList.push({ ly: b.ly, c: b.c, e: b.e, texKey: b.texKey, pBuf, nBuf, uBuf, count: b.pos.length / 3 });
+  }
+
+  const gPts = [];
+  for (let i = -9; i <= 9; i++) {
+    gPts.push(i, -0.14, -9, i, -0.14, 9, -9, -0.14, i, 9, -0.14, i);
+  }
+  const gridBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, gridBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(gPts), gl.STATIC_DRAW);
+
+  const PRESETS = {
+    ext:  { target: [0.3, 1.6, 0.3],   yaw: 0.72, pitch: 0.36, dist: 14.5, shell: true,  clipY: 99 },
+    cut:  { target: [-1.7, 1.25, -0.5], yaw: 2.32, pitch: 0.54, dist: 11.4, shell: false, clipY: 3.15 },
+    rigs: { target: [-2.6, 1.45, -0.4], yaw: 2.35, pitch: 0.26, dist: 5.4,  shell: false, clipY: 3.15 }
+  };
+  let mode = 'cut';
+  const cam = { ...PRESETS.cut, target: [...PRESETS.cut.target] };
+  let goal = null;
+  chkShell.checked = false;
+
+  modeWrap.querySelectorAll('button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      mode = btn.dataset.cmode;
+      const p = PRESETS[mode];
+      chkShell.checked = p.shell;
+      goal = { target: [...p.target], yaw: p.yaw, pitch: p.pitch, dist: p.dist, clipY: p.clipY };
+      modeWrap.querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
+    });
+  });
+  chkShell.addEventListener('change', () => {
+    cam.clipY = chkShell.checked ? 99 : 3.15;
+    if (goal) goal.clipY = cam.clipY;
+  });
+
+  let drag = null;
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  canvas.addEventListener('pointerdown', e => {
+    canvas.setPointerCapture(e.pointerId);
+    chkSpin.checked = false;
+    goal = null;
+    drag = { x: e.clientX, y: e.clientY, btn: e.button };
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    drag.x = e.clientX; drag.y = e.clientY;
+    if (drag.btn === 2 || e.shiftKey) {
+      const sp = cam.dist * 0.0018;
+      cam.target[0] -= Math.cos(cam.yaw) * dx * sp;
+      cam.target[2] += Math.sin(cam.yaw) * dx * sp;
+      cam.target[1] += dy * sp;
+    } else {
+      cam.yaw -= dx * 0.008;
+      cam.pitch = Math.max(-0.15, Math.min(1.42, cam.pitch + dy * 0.007));
+    }
+  });
+  canvas.addEventListener('pointerup', () => { drag = null; });
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    goal = null;
+    cam.dist = Math.max(2.2, Math.min(26, cam.dist * (1 + e.deltaY * 0.001)));
+  }, { passive: false });
+
+  const persp = (fov, aspect, n, f) => {
+    const t = 1 / Math.tan(fov / 2), nf = 1 / (n - f);
+    return new Float32Array([t / aspect, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) * nf, -1, 0, 0, 2 * f * n * nf, 0]);
+  };
+  const lookAt = (e, t) => {
+    let zx = e[0] - t[0], zy = e[1] - t[1], zz = e[2] - t[2];
+    let l = Math.hypot(zx, zy, zz) || 1; zx /= l; zy /= l; zz /= l;
+    let xx = zz, xy = 0, xz = -zx;
+    l = Math.hypot(xx, xy, xz) || 1; xx /= l; xy /= l; xz /= l;
+    const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+    return new Float32Array([
+      xx, yx, zx, 0, xy, yy, zy, 0, xz, yz, zz, 0,
+      -(xx * e[0] + xy * e[1] + xz * e[2]),
+      -(yx * e[0] + yy * e[1] + yz * e[2]),
+      -(zx * e[0] + zy * e[1] + zz * e[2]), 1
+    ]);
+  };
+  const mul4 = (a, b) => {
+    const o = new Float32Array(16);
+    for (let c = 0; c < 4; c++)
+      for (let r = 0; r < 4; r++)
+        o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+    return o;
+  };
+
+  const loc = {
+    pos: gl.getAttribLocation(prog, 'aPos'), nor: gl.getAttribLocation(prog, 'aNor'), uv: gl.getAttribLocation(prog, 'aUV'),
+    mvp: gl.getUniformLocation(prog, 'uMVP'), col: gl.getUniformLocation(prog, 'uColor'), emi: gl.getUniformLocation(prog, 'uEmissive'),
+    utx: gl.getUniformLocation(prog, 'uUseTex'), pls: gl.getUniformLocation(prog, 'uPulse'),
+    clp: gl.getUniformLocation(prog, 'uClipY'), tex: gl.getUniformLocation(prog, 'uTex')
+  };
+  const gLoc = {
+    pos: gl.getAttribLocation(gProg, 'aPos'), mvp: gl.getUniformLocation(gProg, 'uMVP'), col: gl.getUniformLocation(gProg, 'uCol')
+  };
+
+  let lastT = performance.now();
+  const frame = now => {
+    if (!crypto3d.active) { crypto3d.rafId = 0; return; }
+    const dt = Math.min(0.05, (now - lastT) / 1000);
+    lastT = now;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.floor(canvas.clientWidth * dpr), h = Math.floor(canvas.clientHeight * dpr);
+    if (w > 0 && h > 0 && (canvas.width !== w || canvas.height !== h)) { canvas.width = w; canvas.height = h; }
+    gl.viewport(0, 0, canvas.width, canvas.height);
+
+    if (goal) {
+      const k = 1 - Math.exp(-8 * dt);
+      cam.yaw += (goal.yaw - cam.yaw) * k;
+      cam.pitch += (goal.pitch - cam.pitch) * k;
+      cam.dist += (goal.dist - cam.dist) * k;
+      cam.clipY += (goal.clipY - cam.clipY) * k;
+      for (let i = 0; i < 3; i++) cam.target[i] += (goal.target[i] - cam.target[i]) * k;
+      if (Math.abs(goal.dist - cam.dist) < 0.02 && Math.abs(goal.yaw - cam.yaw) < 0.004) goal = null;
+    } else if (chkSpin.checked) {
+      cam.yaw += dt * 0.2;
+    }
+
+    gl.clearColor(0.055, 0.072, 0.105, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+
+    const ex = cam.target[0] + Math.sin(cam.yaw) * Math.cos(cam.pitch) * cam.dist;
+    const ey = cam.target[1] + Math.sin(cam.pitch) * cam.dist;
+    const ez = cam.target[2] + Math.cos(cam.yaw) * Math.cos(cam.pitch) * cam.dist;
+    const mvp = mul4(persp(0.78, canvas.width / Math.max(1, canvas.height), 0.1, 100), lookAt([ex, ey, ez], cam.target));
+
+    gl.useProgram(gProg);
+    gl.uniformMatrix4fv(gLoc.mvp, false, mvp);
+    gl.uniform4f(gLoc.col, 0.16, 0.21, 0.29, 1);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gridBuf);
+    gl.enableVertexAttribArray(gLoc.pos);
+    gl.vertexAttribPointer(gLoc.pos, 3, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.LINES, 0, gPts.length / 3);
+
+    gl.useProgram(prog);
+    gl.uniformMatrix4fv(loc.mvp, false, mvp);
+    gl.uniform1f(loc.pls, 0.5 + 0.5 * Math.sin(now * 0.005));
+    gl.uniform1f(loc.clp, chkShell.checked ? 99.0 : 2.95);
+    gl.uniform1i(loc.tex, 0);
+
+    const showShell = chkShell.checked;
+    const rigsOnly = mode === 'rigs' && !showShell;
+    for (const d of drawList) {
+      if (rigsOnly && d.ly !== 0 && d.ly !== 2) continue;
+      if (!showShell && (d.ly === 1 || d.ly === 4)) continue;
+      gl.uniform3f(loc.col, d.c[0], d.c[1], d.c[2]);
+      gl.uniform1f(loc.emi, d.e);
+      if (d.texKey && glTex[d.texKey]) {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, glTex[d.texKey]);
+        gl.uniform1f(loc.utx, 1.0);
+      } else {
+        gl.uniform1f(loc.utx, 0.0);
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, d.pBuf);
+      gl.enableVertexAttribArray(loc.pos);
+      gl.vertexAttribPointer(loc.pos, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, d.nBuf);
+      gl.enableVertexAttribArray(loc.nor);
+      gl.vertexAttribPointer(loc.nor, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, d.uBuf);
+      gl.enableVertexAttribArray(loc.uv);
+      gl.vertexAttribPointer(loc.uv, 2, gl.FLOAT, false, 0, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, d.count);
+    }
+    crypto3d.rafId = requestAnimationFrame(frame);
+  };
+
+  crypto3d.startLoop = () => {
+    lastT = performance.now();
+    crypto3d.rafId = requestAnimationFrame(frame);
+  };
+  if (crypto3d.active) crypto3d.startLoop();
 }
 
 init().catch(err => {
