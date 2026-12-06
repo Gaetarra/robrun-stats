@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ROB RUN — Hidden Stats &amp; Mechanics DB (v0.7.0)</title>
   <meta name="description" content="Open-source database of hidden weapon stats, recoil patterns, 20Hz spread, armor TTK, vehicle physics, and driving augmentation bonuses for ROB RUN." />
-  <link rel="stylesheet" href="./styles.css?v=16" />
+  <link rel="stylesheet" href="./styles.css?v=19" />
 </head>
 <body>
   <header class="topbar">
@@ -127,7 +127,7 @@
       <div class="card">
         <div class="card-head">
           <div>
-            <h3>Target Spread Cone &amp; Full-Mag Dispersion @ <span id="vis-dist-title" class="mono">25 m</span></h3>
+            <h3>Target Spread &amp; Full-Mag Dispersion @ <span id="vis-dist-title" class="mono">25 m</span></h3>
             <p class="hint" id="spread-target-hint">True centimeter scale on real ROB RUN player models with exact shared server hitboxes (29 cm Head · 52 cm Body · 44 cm Legs). Toggle In-Game FOV to preview true perceived size &amp; weapon zoom.</p>
           </div>
           <div class="head-controls">
@@ -149,6 +149,7 @@
               <button type="button" data-stance="ads_fp" class="active" title="First-person / telescopic optic sight ADS (35°–55° FOV, eye-level camera — unavailable on pistols)">Scope / Optic</button>
               <button type="button" data-stance="hip_stand" title="Third-person hipfire standing still (60° FOV, camera +2.0 m behind shooter)">Hip (Still)</button>
               <button type="button" data-stance="hip_move" title="Third-person hipfire while moving (60° FOV, camera +2.0 m behind shooter)">Hip (Move)</button>
+              <button type="button" data-stance="in_air" title="Jumping / falling spread penalty (overrides ADS &amp; hipfire; 0.065–0.080 square envelope)">In-Air</button>
             </div>
             <label class="toggle-check toggle-check-sm" title="Overlay ROB RUN's exact 3-shape server bullet hitbox (29 cm head sphere, 52 cm torso capsule, 44 cm legs capsule — shared by both Man & Woman)">
               <input type="checkbox" id="spread-show-hitbox" checked />
@@ -388,13 +389,13 @@
         <article class="card mech-card">
           <span class="tag tag-cyan">Weapons · Spread</span>
           <h3>20 Hz Spread Loop &amp; Binary ADS Snap</h3>
-          <p>Spread runs on a fixed <strong>20 Hz (50 ms)</strong> tick: on ticks where a shot fires, spread adds <code>+ShotInc</code> <em>without</em> decaying; on non-shot ticks, it subtracts <code>−TickDec</code>. Because ADS snaps instantaneously to the ADS envelope the moment ADS finishes (no ramp), firing immediately after ADS gives full first-shot accuracy.</p>
+          <p>Spread runs on a fixed <strong>20 Hz (50 ms)</strong> tick: on ticks where a shot fires, spread adds <code>+ShotInc</code> <em>without</em> decaying; on non-shot ticks, it subtracts <code>−TickDec</code>. X and Y offsets are rolled independently in <code>[−spread, +spread]</code>, forming a <strong>square box</strong> whose corners reach <strong>1.41×</strong> wider than a circle. Because ADS snaps instantaneously to the ADS envelope the moment ADS finishes (no ramp), firing immediately after ADS gives full first-shot accuracy.</p>
         </article>
 
         <article class="card mech-card">
           <span class="tag tag-cyan">Weapons · Reloading</span>
           <h3>Official Reload-Cancel Window</h3>
-          <p>Magazine weapons refill ammo at <code>MinReloadCastTime</code>—up to <strong>800 ms earlier</strong> than the full reload animation (e.g., <strong>LM 249</strong> saves 800 ms, <strong>KL-545</strong> saves 750 ms, <strong>SR Reaper</strong> saves 500 ms). Sprinting or switching right after that window cuts real downtime drastically.</p>
+          <p>Magazine weapons refill ammo at <code>MinReloadCastTime</code>—<strong>200–500 ms earlier</strong> than the full reload animation (<strong>LBR44 Mk2</strong> saves 500 ms, <strong>LM 249</strong> &amp; <strong>CB45</strong> save 400 ms, most ARs/SMGs/pistols save 300 ms, and <strong>PDW90 Mk3</strong> saves 200 ms). Sprinting or switching right after that window cuts real downtime—toggle <strong>Reload Cancel</strong> in Weapon 1v1 to test it.</p>
         </article>
 
         <article class="card mech-card">
@@ -405,8 +406,8 @@
 
         <article class="card mech-card">
           <span class="tag tag-amber">Vehicles · Acceleration</span>
-          <h3>Intercooler == Turbo Kit (Stack Both!)</h3>
-          <p>Both <strong>Turbo Kit</strong> and <strong>Intercooler</strong> add the exact same per-car flat bonus to <code>DriveForceAcceleration</code>, stacking linearly with no cap (e.g., Longhorn Titan gets <code>+1.07</code> from Improved Turbo + <code>+1.07</code> from Improved Intercooler = <code>+2.14 m/s²</code>, cutting 0–80 km/h from <code>3.40s</code> to <code>2.58s</code>).</p>
+          <h3>Exact Intercooler &amp; Turbo Kit Stacking Values</h3>
+          <p>The game tells you both <strong>Turbo Kit</strong> and <strong>Intercooler</strong> increase Acceleration, but hides the numbers: both add the exact same per-car flat bonus to <code>DriveForceAcceleration</code> and stack linearly with no cap (e.g., Longhorn Titan gets <code>+1.07</code> from Improved Turbo + <code>+1.07</code> from Improved Intercooler = <code>+2.14 m/s²</code>, cutting 0–80 km/h from <code>3.40s</code> to <code>2.58s</code>).</p>
         </article>
 
         <article class="card mech-card">
@@ -443,6 +444,6 @@
     </div>
   </footer>
 
-  <script type="module" src="./app.js?v=16"></script>
+  <script type="module" src="./app.js?v=19"></script>
 </body>
 </html>

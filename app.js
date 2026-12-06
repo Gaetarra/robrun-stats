@@ -344,10 +344,14 @@ function sampleCurveY(curve, xVal) {
 // ==================== TAB 1: WEAPONS DB ====================
 function setupWeaponsTab() {
   const bases = new Set(state.weapons.map(w => w.base)).size;
+  const bestCancel = state.weapons.reduce(
+    (best, w) => (w.reload_cancel_save_ms > best.reload_cancel_save_ms ? w : best),
+    state.weapons[0]
+  );
   const kpis = [
     { label: 'Weapon Variants', val: `${state.weapons.length}`, sub: `${bases} base weapons (Mk1–Mk3)` },
     { label: 'Spread Tick Rate', val: '20 Hz', sub: 'Fixed 50 ms decay · 0% ADS move penalty' },
-    { label: 'Max Reload-Cancel Save', val: '−800 ms', sub: 'LM 249 (KL-545 −750 ms · Reaper −500 ms)' },
+    { label: 'Max Reload-Cancel Save', val: `−${bestCancel.reload_cancel_save_ms} ms`, sub: `${bestCancel.name} (LM 249 & CB45 −400 ms · most −300 ms)` },
     { label: 'Weapon Weight Penalty', val: '0%', sub: 'LMG sprints at 5.7 m/s — same as pistols' }
   ];
   document.getElementById('weapons-kpis').innerHTML = kpis.map(k => `
@@ -921,7 +925,7 @@ function drawTargetSpreadSimulator(a, b) {
   const { ctx, w, h } = c;
   const halfW = Math.round(w / 2);
   const dist = Math.max(1, state.cmpDist);
-  const stance = state.spreadStance; // 'ads_tp' | 'ads_fp' | 'hip_stand' | 'hip_move'
+  const stance = state.spreadStance; // 'ads_tp' | 'ads_fp' | 'hip_stand' | 'hip_move' | 'in_air'
   const isAds = stance === 'ads_tp' || stance === 'ads_fp';
   const modelGrp = CHAR_MODELS[state.spreadModel] || CHAR_MODELS.man;
   const poseCfg = modelGrp.poses[state.spreadPose] || modelGrp.poses.default;
@@ -931,8 +935,8 @@ function drawTargetSpreadSimulator(a, b) {
   const hintEl = document.getElementById('spread-target-hint');
   if (hintEl) {
     hintEl.textContent = isFovView
-      ? `True 16:9 perspective with exact ROB RUN camera geometry (Hip 60° +1.95m · 3P ADS 50°–55° +0.8m · Scope/Optic 35°–55° eye-level)${showRecoil ? ' + uncontrolled full-mag recoil climb' : ''} — ${getDistanceContextLabel(dist)}.`
-      : `True centimeter scale on real ROB RUN player models with exact shared server hitboxes (29 cm Head · 52 cm Body · 44 cm Legs). ${showRecoil ? 'Showing uncontrolled full-mag recoil pattern + 20 Hz spread.' : 'ADS spread is identical in 3P ADS & Scope/Optic.'}`;
+      ? `True 16:9 perspective with exact ROB RUN camera geometry (Hip/In-Air 60° +1.95m · 3P ADS 50°–55° +0.8m · Scope/Optic 35°–55° eye-level) & square [-spread, +spread]² dispersion${showRecoil ? ' + uncontrolled full-mag recoil climb' : ''} — ${getDistanceContextLabel(dist)}.`
+      : `True centimeter scale on real ROB RUN player models with exact shared server hitboxes (29 cm Head · 52 cm Body · 44 cm Legs) and square [-spread, +spread]² bullet dispersion. ${showRecoil ? 'Showing uncontrolled full-mag recoil pattern + 20 Hz spread.' : 'ADS spread is identical in 3P ADS & Scope/Optic.'}`;
   }
 
   const getStanceBounds = (wep) => {
@@ -945,6 +949,7 @@ function drawTargetSpreadSimulator(a, b) {
       };
     }
     if (stance === 'hip_stand') return { min: wep.hip_still_stand.min, max: wep.hip_still_stand.max, label: 'Hip (Still)' };
+    if (stance === 'in_air') return { min: wep.in_air.min, max: wep.in_air.max, label: 'In-Air' };
     return { min: wep.hip_move_stand.min, max: wep.hip_move_stand.max, label: 'Hip (Move)' };
   };
 
@@ -1081,7 +1086,9 @@ function drawTargetSpreadSimulator(a, b) {
     const opticName = OPTIC_NAMES[wep.optic_sight] || 'Optic';
 
     const fovTag = !isAds
-      ? `${CAMERA_PRESETS.hip.fov}° 3P HIPFIRE (+1.95m cam)`
+      ? (stance === 'in_air'
+        ? `${CAMERA_PRESETS.hip.fov}° 3P IN-AIR (+1.95m cam)`
+        : `${CAMERA_PRESETS.hip.fov}° 3P HIPFIRE (+1.95m cam)`)
       : isScopeActive
         ? `${wep.fp_fov}° ${wep.fp_fov <= 45 ? 'SCOPE' : 'OPTIC'} · ${opticName}`
         : isPistolNoScope
@@ -1134,11 +1141,10 @@ function drawTargetSpreadSimulator(a, b) {
         dxM = Math.cos(ang) * r;
         dyM = Math.sin(ang) * r;
       } else {
+        // Exact ROB RUN server spread: independent uniform X & Y in [-spread, +spread] (square box)
         const shotSpread = magSim.shots[i].spread;
-        const r = Math.sqrt(rng()) * shotSpread * dist;
-        const ang = rng() * Math.PI * 2;
-        dxM = Math.cos(ang) * r;
-        dyM = Math.sin(ang) * r;
+        dxM = (rng() * 2 - 1) * shotSpread * dist;
+        dyM = (rng() * 2 - 1) * shotSpread * dist;
       }
       const baseX = (showRecoil && !isSg && recoilPathM) ? recoilPathM[i].xM : aimXM;
       const baseY = (showRecoil && !isSg && recoilPathM) ? recoilPathM[i].yM : aimYM;
@@ -1220,22 +1226,33 @@ function drawTargetSpreadSimulator(a, b) {
         ctx.restore();
       }
 
-      // Exact bullet-spread circles (same solid 1st-shot + dashed max-mag reticle in BOTH Target Zoom & In-Game FOV)
+      // Exact bullet-spread boundary: square box [-spread, +spread]² for single-projectile weapons, circular ring for shotguns
       const drawSpreadRing = (rM, minVisiblePx, stroke, dash, fill, lw, alpha = 1.0) => {
         const rPx = Math.max(minVisiblePx, rM * pxPerM);
+        const traceShape = () => {
+          ctx.beginPath();
+          if (isSg) {
+            ctx.arc(aimPxX, aimPxY, rPx, 0, Math.PI * 2);
+          } else {
+            ctx.rect(aimPxX - rPx, aimPxY - rPx, rPx * 2, rPx * 2);
+          }
+        };
         ctx.save();
         ctx.globalAlpha = alpha;
         if (fill && rPx >= 3) {
           ctx.fillStyle = fill;
-          ctx.beginPath(); ctx.arc(aimPxX, aimPxY, rPx, 0, Math.PI * 2); ctx.fill();
+          traceShape();
+          ctx.fill();
         }
         ctx.setLineDash(dash);
         ctx.strokeStyle = isFovView ? 'rgba(5, 10, 20, 0.68)' : 'rgba(9, 14, 26, 0.78)';
         ctx.lineWidth = lw + (isFovView ? 1.1 : 2.0);
-        ctx.beginPath(); ctx.arc(aimPxX, aimPxY, rPx, 0, Math.PI * 2); ctx.stroke();
+        traceShape();
+        ctx.stroke();
         ctx.strokeStyle = stroke;
         ctx.lineWidth = lw;
-        ctx.beginPath(); ctx.arc(aimPxX, aimPxY, rPx, 0, Math.PI * 2); ctx.stroke();
+        traceShape();
+        ctx.stroke();
         ctx.restore();
       };
 
@@ -1404,8 +1421,8 @@ function drawTargetSpreadSimulator(a, b) {
           : 'Uncontrolled spray (with recoil)')
       : (headHits > 0 ? `${headHits} head · ${hits - headHits} body` : 'Exact server hitbox (no recoil)');
     const firstCardLbl = isSg ? `${isAds ? 'ADS' : 'HIP'} PELLET RADIUS` : '1ST-SHOT SPREAD (SOLID)';
-    const firstCardSub = isSg ? `${sgConeDeg}° fixed pellet ring` : `${((Math.atan(bounds.min) * 180) / Math.PI).toFixed(2)}° cone radius`;
-    const maxCardLbl = `MAX CONE (${wep.mag}-RD MAG)`;
+    const firstCardSub = isSg ? `${sgConeDeg}° fixed pellet ring` : `±${((Math.atan(bounds.min) * 180) / Math.PI).toFixed(2)}° square half-width`;
+    const maxCardLbl = isSg ? `MAX CONE (${wep.mag}-RD MAG)` : `MAX BOX (${wep.mag}-RD MAG)`;
 
     const drawCard = (cx, cy, cw, ch, lbl, val, vCol, sub) => {
       ctx.fillStyle = '#111827';
@@ -1584,7 +1601,9 @@ function drawTargetSpreadSimulator(a, b) {
       const camBadge = isScopeActive
         ? (fovDeg <= 45 ? `TELESCOPIC SCOPE · ${fovDeg}° · EYE CAM` : `OPTIC SIGHT · ${fovDeg}° · EYE CAM`)
         : !isAds
-          ? `3P HIPFIRE · 60° · CAM ${camDist.toFixed(1)}m`
+          ? (stance === 'in_air'
+            ? `3P IN-AIR · 60° · CAM ${camDist.toFixed(1)}m`
+            : `3P HIPFIRE · 60° · CAM ${camDist.toFixed(1)}m`)
           : isPistolNoScope
             ? `3P ADS ONLY (NO OPTIC) · ${fovDeg}° · CAM ${camDist.toFixed(1)}m`
             : `3P OVER-SHOULDER · ${fovDeg}° · CAM ${camDist.toFixed(1)}m`;

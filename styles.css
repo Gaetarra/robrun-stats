@@ -334,7 +334,7 @@ input[type="search"]:focus, select:focus {
 }
 
 .toggle-check input { accent-color: var(--cyan); }
-.toggle-check-sm { padding: 4px 9px; font-size: 12px; gap: 5px; }
+.toggle-check-sm { padding: 4px 8px; font-size: 11.5px; gap: 5px; }
 
 /* Buttons & Segmented Controls */
 .btn {
@@ -355,7 +355,7 @@ input[type="search"]:focus, select:focus {
 .btn:disabled { opacity: 0.42; cursor: not-allowed; }
 .btn:disabled:hover { background: transparent; border-color: var(--border-hi); }
 .btn-ghost { background: transparent; }
-.btn-sm { padding: 5px 10px; font-size: 12px; }
+.btn-sm { padding: 5px 8px; font-size: 11.5px; }
 .btn-accent {
   background: var(--cyan-dim);
   border-color: var(--cyan);
@@ -388,7 +388,7 @@ input[type="search"]:focus, select:focus {
   cursor: pointer;
 }
 
-.segmented-sm button { padding: 4px 9px; font-size: 12px; }
+.segmented-sm button { padding: 4px 7px; font-size: 11.5px; }
 
 .segmented button.active {
   background: var(--cyan);
@@ -708,7 +708,7 @@ canvas {
 
 .head-controls {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
   align-items: center;
 }
