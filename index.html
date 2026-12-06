@@ -429,14 +429,14 @@
               <span class="feds-help">Your bag/storage HUD &amp; tooltips already show <code>SellPrice</code> (40% buy)—no second cut.</span>
             </div>
             <div class="feds-field">
-              <label for="feds-bought">Bought Cars, Helis, Buildings &amp; Furniture <span class="tag tag-amber">40% of Buy</span></label>
+              <label for="feds-bought">Cars, Helis, Buildings, Plots &amp; Settlements <span class="tag tag-amber">40% of Buy</span></label>
               <input id="feds-bought" type="number" min="0" step="100000" value="2000000" />
-              <span class="feds-help">Enter dealer/shop <strong>purchase price</strong> (e.g. $10M Soltempra = $4M counted).</span>
+              <span class="feds-help">Enter purchase price (e.g. $10M Soltempra = $4M; T2 Settlement $2M = $800k).</span>
             </div>
             <div class="feds-field">
-              <label for="feds-spent">Spent on Plots, Vendor Trees, Clan &amp; Bribes <span class="tag tag-cyan">100% Cash</span></label>
+              <label for="feds-spent">Vendor Trees, Clan Value &amp; Bribes <span class="tag tag-cyan">100% Cash</span></label>
               <input id="feds-spent" type="number" min="0" step="50000" value="500000" />
-              <span class="feds-help">Cash spent on land/settlements, vendor trees, clan value &amp; bribes is retained (40% for item fees).</span>
+              <span class="feds-help">Cash spent on vendor tree unlocks, clan value &amp; bribes (40% for item fees).</span>
             </div>
             <div class="feds-toggles">
               <label class="toggle-check">
@@ -531,14 +531,14 @@
                   <td class="muted">Garage cars, helicopters, and installed driving augmentations all value at <code>0.40×</code> purchase price.</td>
                 </tr>
                 <tr>
-                  <td><strong>Buildings &amp; Furniture</strong></td>
+                  <td><strong>Buildings, Plots &amp; Settlements</strong></td>
                   <td class="num"><span class="tag tag-amber">40% Buy</span></td>
-                  <td class="muted">Main building, outbuildings, compound wall, placed shelves, workbenches, and installed workbench upgrades.</td>
+                  <td class="muted">Main building, outbuildings, wall, placed furniture/upgrades, plus plots &amp; settlements (<code>plot_sale_*</code> / <code>settlement_sale_*</code> use the <code>0.40</code> modifier—e.g. a $2M T2 settlement counts for $800k).</td>
                 </tr>
                 <tr>
-                  <td><strong>Land, Vendor Trees, Clan &amp; Bribes</strong></td>
+                  <td><strong>Vendor Trees, Clan &amp; Bribes</strong></td>
                   <td class="num"><span class="tag tag-emerald">100% Cash</span></td>
-                  <td class="muted">Plots, settlements, vendor tree unlocks, clan value, and bribes retain 100% of cash costs (40% of item fees).</td>
+                  <td class="muted">Vendor tree unlocks, clan value, and bribes retain 100% of cash costs (40% of item fees).</td>
                 </tr>
                 <tr>
                   <td><strong>Low-Ratio Exceptions</strong></td>
